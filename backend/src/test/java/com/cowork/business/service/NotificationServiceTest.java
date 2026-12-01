@@ -1,5 +1,6 @@
 package com.cowork.business.service;
 
+import com.cowork.config.NotificationProperties;
 import com.cowork.dataaccess.entity.Booking;
 import com.cowork.dataaccess.entity.Branch;
 import com.cowork.dataaccess.entity.Customer;
@@ -14,8 +15,8 @@ import com.cowork.dataaccess.enums.NotificationType;
 import com.cowork.dataaccess.enums.ResourceTypeCode;
 import com.cowork.dataaccess.enums.StaffRole;
 import com.cowork.dataaccess.enums.StaffStatus;
-import com.cowork.dataaccess.integration.NotificationSender;
 import com.cowork.dataaccess.integration.NotificationSender.Recipient;
+import com.cowork.dataaccess.integration.NotificationSender;
 import com.cowork.dataaccess.repository.NotificationJobRepository;
 import com.cowork.dataaccess.repository.StaffRepository;
 import com.cowork.dataaccess.valueobject.ContactInfo;
@@ -28,6 +29,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -39,6 +41,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -76,7 +79,8 @@ public class NotificationServiceTest {
         staff = mock(StaffRepository.class);
         clock = new MutableClock(ZoneId.of("Asia/Ho_Chi_Minh"));
         clock.set(START);
-        service = new NotificationService(sender, jobs, staff, clock);
+        service = new NotificationService(sender, jobs, staff, clock,
+                new NotificationProperties(Duration.ofMinutes(30), 5, 2, Duration.ofSeconds(30), 50));
         Customer customer = new Customer();
         customer.setContact(CONTACT);
         branch = new Branch();
@@ -131,7 +135,7 @@ public class NotificationServiceTest {
 
         log.output("exception = {}", thrown.getClass().getSimpleName());
         assertEquals(NullPointerException.class, thrown.getClass());
-        verify(sender, never()).send(any(), anyString());
+        verify(jobs, never()).save(any());
     }
 
     // Viewpoint: VP7
@@ -225,8 +229,8 @@ public class NotificationServiceTest {
 
         service.otp(phone, code);
 
-        Recipient recipient = recipient();
-        String message = message();
+        Recipient recipient = otpRecipient();
+        String message = otpMessage();
         log.output("recipient = {}, message = {}", recipient, message);
         assertEquals(new Recipient(null, phone, null), recipient);
         assertTrue(message.contains(code));
@@ -293,21 +297,20 @@ public class NotificationServiceTest {
     // Viewpoint: VP3
     @Test
     public void test_endWarning_ExactSendTime_015() {
-        // Cận dưới: đúng 15 phút trước giờ kết thúc (mặc định) → gửi, ghi notification_job SENT đúng mốc, kênh của khách.
+        // Cận dưới: đúng 15 phút trước giờ kết thúc (mặc định) → ghi hàng đợi SCHEDULED đúng mốc, kênh của khách, chưa gửi.
         clock.set(END.minusMinutes(15));
         log.input("booking = {}, now = {}", booking.getCode(), END.minusMinutes(15));
 
         boolean sent = service.endWarning(booking);
 
         NotificationJob job = savedJob();
-        log.output("sent = {}, type = {}, sendAt = {}, status = {}, channel = {}, sentAt = {}",
-                sent, job.getType(), job.getSendAt(), job.getStatus(), job.getChannel(), job.getSentAt());
+        log.output("sent = {}, type = {}, sendAt = {}, status = {}, channel = {}",
+                sent, job.getType(), job.getSendAt(), job.getStatus(), job.getChannel());
         assertTrue(sent);
         assertEquals(NotificationType.END_WARNING, job.getType());
         assertEquals(END.minusMinutes(15), job.getSendAt());
-        assertEquals(NotificationJobStatus.SENT, job.getStatus());
+        assertEquals(NotificationJobStatus.SCHEDULED, job.getStatus());
         assertEquals(NotificationChannel.SMS, job.getChannel());
-        assertEquals(END.minusMinutes(15), job.getSentAt());
         assertTrue(message().contains("Gia hạn"));
     }
 
@@ -351,7 +354,7 @@ public class NotificationServiceTest {
 
         log.output("sent = {}", sent);
         assertFalse(sent);
-        verify(sender, never()).send(any(), anyString());
+        verify(jobs, never()).save(any());
     }
 
     // Viewpoint: VP3
@@ -367,7 +370,7 @@ public class NotificationServiceTest {
         log.output("sent = {}", sent);
         assertFalse(sent);
         verify(jobs, never()).save(any());
-        verify(sender, never()).send(any(), anyString());
+        verify(jobs, never()).save(any());
     }
 
     // Viewpoint: VP1, VP3
@@ -414,15 +417,15 @@ public class NotificationServiceTest {
 
         int count = service.overstay(booking);
 
-        ArgumentCaptor<Recipient> recipients = ArgumentCaptor.forClass(Recipient.class);
-        ArgumentCaptor<String> messages = ArgumentCaptor.forClass(String.class);
-        verify(sender, times(2)).send(recipients.capture(), messages.capture());
-        log.output("count = {}, recipients = {}, message = {}", count, recipients.getAllValues(), messages.getValue());
+        ArgumentCaptor<NotificationJob> captor = ArgumentCaptor.forClass(NotificationJob.class);
+        verify(jobs, times(2)).save(captor.capture());
+        List<String> emails = captor.getAllValues().stream().map(j -> j.getStaff().getEmail()).toList();
+        String message = captor.getValue().getMessage();
+        log.output("count = {}, emails = {}, message = {}", count, emails, message);
         assertEquals(2, count);
-        assertEquals(List.of(new Recipient("Ngô Huy", null, "huy@cowork.example"), new Recipient("Lý An", null, "an@cowork.example")),
-                recipients.getAllValues());
-        assertTrue(messages.getValue().contains("HD-01") && messages.getValue().contains("BKTEST0001")
-                && messages.getValue().contains("Lê C") && messages.getValue().contains("11:00 03/11/2026"));
+        assertEquals(List.of("huy@cowork.example", "an@cowork.example"), emails);
+        assertTrue(message.contains("HD-01") && message.contains("BKTEST0001")
+                && message.contains("Lê C") && message.contains("11:00 03/11/2026"));
     }
 
     // Viewpoint: VP4
@@ -437,7 +440,7 @@ public class NotificationServiceTest {
 
         log.output("count = {}", count);
         assertEquals(1, count);
-        verify(sender).send(any(), anyString());
+        verify(jobs).save(any());
     }
 
     // Viewpoint: VP4
@@ -450,7 +453,7 @@ public class NotificationServiceTest {
 
         log.output("count = {}", count);
         assertEquals(0, count);
-        verify(sender, never()).send(any(), anyString());
+        verify(jobs, never()).save(any());
     }
 
     // Viewpoint: VP7
@@ -464,7 +467,7 @@ public class NotificationServiceTest {
 
         log.output("count = {}", count);
         assertEquals(0, count);
-        verifyNoInteractions(staff, sender);
+        verifyNoInteractions(staff, jobs);
     }
 
     private NotificationJob savedJob() {
@@ -477,15 +480,25 @@ public class NotificationServiceTest {
         return new Staff(branch, fullName, email, "hash", StaffRole.RECEPTIONIST, 0L);
     }
 
+    /** Người nhận của tin vừa ghi vào hàng đợi. */
     private Recipient recipient() {
-        ArgumentCaptor<Recipient> captor = ArgumentCaptor.forClass(Recipient.class);
-        verify(sender).send(captor.capture(), anyString());
-        return captor.getValue();
+        ContactInfo contact = savedJob().getCustomer().getContact();
+        return new Recipient(contact.fullName(), contact.phone(), contact.email());
     }
 
     private String message() {
+        return savedJob().getMessage();
+    }
+
+    private Recipient otpRecipient() {
+        ArgumentCaptor<Recipient> captor = ArgumentCaptor.forClass(Recipient.class);
+        verify(sender).send(eq(NotificationChannel.SMS), captor.capture(), anyString());
+        return captor.getValue();
+    }
+
+    private String otpMessage() {
         ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
-        verify(sender).send(any(), captor.capture());
+        verify(sender).send(eq(NotificationChannel.SMS), any(), captor.capture());
         return captor.getValue();
     }
 }

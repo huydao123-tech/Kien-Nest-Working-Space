@@ -3,9 +3,9 @@
 | Mục | Nội dung |
 |---|---|
 | Loại | Tính năng mới |
-| Liên kết | UC17, UC24, UC25, UC26; FR-NOTI-03, FR-NOTI-04, FR-NOTI-05, FR-SYS-02, FR-SYS-03, FR-CHK-09, FR-OPS-07, FR-PAY-08; BR-05, BR-16 |
+| Liên kết | UC17, UC24, UC25, UC26; FR-NOTI-03, FR-NOTI-04, FR-NOTI-05, FR-SYS-02, FR-SYS-03, FR-CHK-09, FR-OPS-07, FR-PAY-08; BR-05, BR-16 · **Prompt 2:** UC26 · FR-NOTI-02, FR-NOTI-05, FR-NOTI-06 · NFR-06, NFR-07 |
 | Người viết | huydao123-tech (code và spec do AI viết) |
-| Ngày | 2026-11-10 |
+| Ngày | 2026-11-10, 2026-11-23 (Prompt 2) |
 
 ---
 
@@ -25,6 +25,12 @@ Câu đã hỏi lại người dùng:
 | "Hoàn tiền xong": code chỉ ghi `refund` REQUESTED, chưa có chỗ nào chuyển REFUNDED. Làm thế nào? | Thêm API để quản lý đánh dấu đã hoàn xong rồi nhắn khách. |
 | "Đền bù": dự án chưa có luồng đền bù (UC18, BR-18). Làm thế nào? | Để ticket riêng, lần này không làm. |
 
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+Tin nhắn không còn bị gửi khi nghiệp vụ rollback, không mất khi server chết, không gửi trùng khi chạy 2 server. Khách được nhắc lịch trước 30 phút. Kênh chính lỗi thì gửi qua kênh dự phòng.
+
+Đã xử lý: `ticket-request/notification.md` **Prompt 2** (xong). Prompt do AI viết theo yêu cầu "điền cả prompt vào các file ticket request" của người dùng trong chat, trạng thái để `open` cho người dùng tự chuyển. Không hỏi lại câu nào.
+
 ### 1.1. Bug (chỉ điền nếu là sửa lỗi)
 
 Không có — đây là tính năng mới. (Trong lúc làm có sửa một lỗi tiềm ẩn: `LoggingNotificationSender.maskPhone` ném `NullPointerException` khi người nhận không có SĐT; trước đây mọi người nhận đều có SĐT nên chưa lộ ra. Nay nhân viên nhận tin theo email nên phải sửa.)
@@ -39,6 +45,11 @@ Không có — đây là tính năng mới. (Trong lúc làm có sửa một l�
 - Không sắp xếp lại / hủy / hoàn tiền tự động cho đơn bị ảnh hưởng bởi bảo trì; chỉ nhắn khách. Không trả danh sách đơn bị ảnh hưởng trong response API bảo trì.
 - Không chặn check-in tại `BookingService.checkIn` khi đã quá mốc no-show mà job chưa chạy.
 - Không làm giao diện (nút "gia hạn nhanh" là việc của app).
+
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+- Chưa nối kênh thật (vẫn ghi log).
+- OTP vẫn gửi thẳng vì mã chỉ sống vài phút và khách đang chờ.
 
 ---
 
@@ -65,6 +76,14 @@ GET  /api/refunds?status=        → RefundController.list()     → RefundServi
 POST /api/refunds/{id}/complete  → RefundController.complete() → RefundService.complete() → RefundRepository.findByIdForUpdate
                                                                     → NotificationService.refundCompleted
   → bảng: refund, payment, booking, customer
+```
+
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+```
+Service nghiệp vụ → NotificationService.* → INSERT notification_job (SCHEDULED) — cùng transaction
+IntegrationJobs.sendNotifications (5 giây) → NotificationDispatchService.findDueIds → sendOne
+  → lockSkippingLocked (FOR UPDATE SKIP LOCKED) → NotificationSender.send → SENT
 ```
 
 ### 2.2. File sẽ phải sửa / tạo
@@ -95,12 +114,26 @@ POST /api/refunds/{id}/complete  → RefundController.complete() → RefundServi
 | `README.md`, `backend/README.md`, `docs/database.md` | Sửa | Bảng service, API, quy tắc, ngày test, việc cần làm, ghi chú `notification_job` / `refund` |
 | `checklist-use-case.md` | Sửa | Trạng thái FR, tổng quan, lịch sử |
 
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+| File | Sửa hay tạo mới | Sửa cái gì |
+|---|---|---|
+| `NotificationService` | Sửa | Chỉ ghi hàng đợi; hẹn / hủy nhắc lịch |
+| `NotificationDispatchService`, `job/IntegrationJobs`, `config/NotificationProperties` | Tạo | Gửi, thử lại, đổi kênh |
+| `NotificationSender`, `LoggingNotificationSender` | Sửa | Thêm tham số kênh |
+| `NotificationJob`, `NotificationJobRepository`, `NotificationType` | Sửa | Cột mới, SKIP LOCKED |
+
 ### 2.3. File KHÔNG được đụng vào
 
 - `ticket-request/*.md`, `ticket-response/AI-response-template.md`.
 - `docs/SRS.md`, `docs/use-cases.md`.
 - `backend/db/schema.sql`, `backend/db/data.sql`, `config/DemoDataSeeder.java` — không đổi bảng / dữ liệu mẫu.
 - Entity (`dataaccess/entity/*`) — không thêm field.
+
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+- `docs/SRS.md`, `docs/use-cases.md`, `ticket-response/AI-response-template.md`, `docs/lo-trinh-devsecops.md`, `result.md`, `.claude/CLAUDE.md`.
+- Database thật của người dùng (`working-space`).
 
 ### 2.4. Quy ước code phải theo
 
@@ -112,6 +145,12 @@ POST /api/refunds/{id}/complete  → RefundController.complete() → RefundServi
 - Response cần quan hệ LAZY (refund → payment → booking) chuyển DTO trong service.
 - Unit test theo `.claude/rules/unit-test.md` (JUnit 4, tên `test_<hàm>_<tình huống>_<số>`, viewpoint, `TestCaseLogRule`).
 
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+- Quy tắc nghiệp vụ ở service, controller không dùng repository, service không biết HTTP (người gọi truyền qua `Actor`).
+- Đổi trạng thái đơn qua `BookingService.changeStatus`; khóa dòng vị trí trước khi kiểm tra trùng (BR-01); thời gian `LocalDateTime.now(clock)`; tiền `Money`.
+- Không thêm thư viện backend, không Lombok.
+
 ---
 
 ## 3. Data Model Change — thay đổi database
@@ -120,14 +159,36 @@ POST /api/refunds/{id}/complete  → RefundController.complete() → RefundServi
 
 Không có. Bảng `notification_job` và cột `customer.notify_before_minutes`, `customer.preferred_channel`, `refund.completed_at` đã có sẵn trong `schema.sql`; giá trị enum dùng (`END_WARNING`, `SENT`, `REFUNDED`, `NO_SHOW`) đã nằm trong các ràng buộc `CHECK`.
 
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+| Bảng | Thay đổi | Cột | Kiểu | Null? | Mặc định | Ghi chú |
+|---|---|---|---|---|---|---|
+| `notification_job` | Thêm cột | `message` / `staff_id` / `next_attempt_at` | `varchar(1000)` / `bigint` / `timestamp(6)` | Có | NULL | `customer_id` cho phép NULL, đúng một trong hai người nhận có giá trị |
+| `notification_job` | Thêm index | `ux_notification_job_reminder` | unique | | | Một mốc nhắc một dòng |
+
 ### 3.2. SQL
 
 Không có SQL phải chạy.
+
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+Tài khoản: `postgres`. Chạy **một lần** cả file `backend/db/upgrade-hoan-thien.sql` (dùng chung cho mọi ticket đợt này, chạy lại không lỗi, không xóa dữ liệu) trong pgAdmin trên database `working-space`. Đã kiểm tra: database cũ chạy file này có cấu trúc giống hệt database tạo mới bằng `schema.sql`. Phần liên quan ticket này:
+
+```sql
+ALTER TABLE notification_job ALTER COLUMN customer_id DROP NOT NULL;
+ALTER TABLE notification_job ADD COLUMN IF NOT EXISTS staff_id bigint;
+ALTER TABLE notification_job ADD COLUMN IF NOT EXISTS message varchar(1000);
+ALTER TABLE notification_job ADD COLUMN IF NOT EXISTS next_attempt_at timestamp(6);
+```
 
 ### 3.3. Dữ liệu cũ
 
 - Đơn CONFIRMED cũ đã qua giờ bắt đầu quá thời gian chờ: lượt job no-show đầu tiên sau khi deploy sẽ chuyển chúng sang `NO_SHOW` và nhắn khách. Nếu database thật có đơn test cũ như vậy, khách (số điện thoại test) sẽ nhận tin — hiện chỉ ghi log nên không ảnh hưởng.
 - `refund` REQUESTED cũ: xác nhận được bằng API mới như yêu cầu mới.
+
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+Dòng SCHEDULED cũ chưa có nội dung được chuyển CANCELLED để job không gửi tin rỗng.
 
 ### 3.4. Entity / DTO cần cập nhật
 
@@ -136,6 +197,12 @@ Không có SQL phải chạy.
 | `BookingProperties` | `noShowGrace` | `Duration` (mặc định `30m`) |
 | `BookingProperties` | `noShowGracePercent` | `int` (mặc định `50`) |
 | `RefundDtos.RefundResponse` (mới) | `id, bookingId, bookingCode, amount, reason, status, requestedAt, completedAt` | `Long, Long, String, long, String, RefundStatus, LocalDateTime, LocalDateTime` |
+
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+| Lớp | Field mới | Kiểu |
+|---|---|---|
+| `NotificationJob` | `staff`, `message`, `nextAttemptAt` | `Staff`, `String`, `LocalDateTime` |
 
 ---
 
@@ -189,6 +256,10 @@ Không có body. Chuyển `REQUESTED` → `REFUNDED`, ghi `completedAt`, nhắn 
 - Sau khi chuyển `MAINTENANCE`, nhắn khách của mọi đơn `CONFIRMED` trên vị trí có giờ kết thúc sau thời điểm hiện tại.
 - Vị trí **đã** `MAINTENANCE`: trả `200` với vị trí hiện tại, không lưu, không nhắn lại (trước đây lưu lại lần nữa).
 
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+Không đổi API.
+
 ---
 
 ## 5. Logic Flow — các bước xử lý
@@ -227,6 +298,13 @@ Không có body. Chuyển `REQUESTED` → `REFUNDED`, ghi `completedAt`, nhắn 
 2. Không phải `REQUESTED` → `422 INVALID_REFUND_STATE`.
 3. `REFUNDED`, `completed_at = now`, lưu; nhắn khách của đơn (`refundCompleted`); trả DTO trong transaction.
 
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+1. Xác nhận đơn → ghi tin xác nhận + hẹn CHECK_IN_REMINDER lúc `bắt đầu − 30 phút` (đã qua mốc thì không hẹn).
+2. Đổi giờ: UPDATE hủy tin hẹn cũ rồi ghi tin mới. Hủy / no-show: hủy tin hẹn.
+3. `sendOne`: khóa bỏ qua dòng đang khóa; không còn SCHEDULED hoặc chưa tới hạn → thôi; tin lỗi thời (đơn không còn CONFIRMED / CHECKED_IN) → CANCELLED; gửi được → SENT.
+4. Lỗi: hẹn lại sau 30s, 60s, 120s…; mỗi 2 lần lỗi đổi kênh; lỗi lần 5 → FAILED.
+
 ### 5.1. Quy tắc nghiệp vụ / công thức
 
 | Quy tắc | Công thức | Ví dụ |
@@ -235,12 +313,23 @@ Không có body. Chuyển `REQUESTED` → `REFUNDED`, ghi `completedAt`, nhắn 
 | BR-05 / FR-NOTI-03 mốc cảnh báo | `send_at = end − notify_before_minutes`; gửi khi `send_at ≤ now < end` | Đơn tới 11:00, khách chọn 15: 10:44:59 chưa, 10:45 gửi, 11:00 không gửi. Khách chọn 30: gửi từ 10:30 |
 | Gia hạn sau khi đã cảnh báo | Giờ kết thúc mới → `send_at` mới → cảnh báo lại một lần | Gia hạn 11:00 → 12:00: cảnh báo lần hai lúc 11:45 |
 
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+| Quy tắc | Công thức | Ví dụ |
+|---|---|---|
+| Chờ thử lại | `retry-delay × 2^(lần − 1)` | Lỗi lần 2 → chờ 60 giây |
+| Kênh dự phòng | Zalo / Push / Email → SMS; SMS → Email nếu có email | — |
+
 ### 5.2. Transaction và đồng thời
 
 - Mỗi đơn trong job chạy một transaction riêng (`runSafely` bắt `OptimisticLockingFailureException`, `DomainException`). Job no-show và lễ tân check-in cùng lúc: `booking.version` chặn ghi đè, bên thua lỗi optimistic lock — job bỏ qua, lượt sau thấy đơn đã `CHECKED_IN`; API check-in thua thì trả `409 CONCURRENT_UPDATE`.
 - Cảnh báo hết giờ: job `@Scheduled` chạy tuần tự trên một instance nên không gửi trùng. Nhiều instance cùng chạy có thể gửi trùng một lần (bảng không có ràng buộc unique `(booking_id, type, send_at)`) — ghi ở mục 8.
 - Hoàn tiền xong: khóa ghi dòng `refund` (`SELECT … FOR UPDATE`) trước khi kiểm trạng thái → hai người cùng bấm thì người sau nhận `422 INVALID_REFUND_STATE`, khách chỉ nhận một tin.
 - Gửi tin vẫn nằm trong transaction (trước commit) như các thông báo cũ.
+
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+Mỗi tin một transaction, giữ khóa dòng trong lúc gửi. Bảo đảm "ít nhất một lần": server chết sau khi gửi, trước commit thì tin có thể gửi lại.
 
 ---
 
@@ -274,6 +363,24 @@ Không có body. Chuyển `REQUESTED` → `REFUNDED`, ghi `completedAt`, nhắn 
 | E24 | Dịch vụ gửi tin lỗi | Ngoại lệ làm rollback transaction của đơn; job thử lại lượt sau (dòng `notification_job` cũng rollback nên không mất cảnh báo) | Như trước |
 | E25 | Đơn CONFIRMED cũ (trước tính năng) đã quá giờ bắt đầu | Lượt job đầu chuyển NO_SHOW | Xem mục 3.3 |
 
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+| # | Tình huống | Kết quả mong đợi | Dữ liệu sau đó |
+|---|---|---|---|
+| P2-E1 | Đúng giờ gửi | SENT, attempts = 1 | 1 dòng |
+| P2-E2 | Sớm 1 giây | Không gửi | SCHEDULED |
+| P2-E3 | Server khác đang giữ dòng | Bỏ qua | Không đổi |
+| P2-E4 | Gọi lại tin đã SENT | Không gửi lại | Không đổi |
+| P2-E5 | Lỗi lần 1 | Hẹn lại sau 30 giây | SCHEDULED |
+| P2-E6 | Lỗi lần 2 trên Zalo | Đổi sang SMS | SCHEDULED |
+| P2-E7 | Lỗi lần 5 | FAILED | FAILED |
+| P2-E8 | Đổi giờ đơn | Tin cũ CANCELLED, tin mới đúng mốc | 2 dòng |
+| P2-E9 | Hủy đơn | Tin nhắc CANCELLED | — |
+| P2-E10 | Tới giờ nhắc nhưng khách đã check-in | CANCELLED, không gửi | — |
+| P2-E11 | SMS lỗi, khách không có email | Giữ SMS | SCHEDULED |
+
+Lỗi giữa chừng: Spring `@Transactional` rollback toàn bộ, trả `500` (không có code riêng để test).
+
 ---
 
 ## 7. Tiêu chí hoàn thành (Acceptance Criteria)
@@ -282,6 +389,15 @@ Không có body. Chuyển `REQUESTED` → `REFUNDED`, ghi `completedAt`, nhắn 
 - [x] `mvn test` qua toàn bộ: **`Tests run: 664, Failures: 0, Errors: 0, Skipped: 0`** (trước ticket 612, thêm 52: 48 unit + 4 integration).
 - [x] Không có SQL ở mục 3.2.
 - [x] Không sửa file nào ngoài danh sách ở mục 2.2.
+- [x] Đúng quy ước ở mục 2.4.
+- [x] Đã cập nhật `checklist-use-case.md`.
+
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+- [x] Edge case ở mục 6 có test ở mục 7.1 (dòng nào chỉ thử tay hoặc chưa thử thì ghi rõ).
+- [x] `mvn clean test`: `Tests run: 721, Failures: 0, Errors: 0, Skipped: 0` (H2). Chạy thêm toàn bộ integration test trên PostgreSQL 18 thật (cụm tạm, `schema.sql` mới, `ddl-auto: validate`, user `cowork`): `Tests run: 61, Failures: 0, Errors: 0`.
+- [x] Chạy lại SQL ở mục 3.2 hai lần không lỗi.
+- [x] Không sửa hành vi ngoài danh sách ở mục 2.2 (thêm: sắp lại thứ tự import ở một số file Java, cập nhật test cũ theo chữ ký hàm mới) và các tài liệu `README.md`, `backend/README.md`, `docs/database.md`, `backend/db/*`.
 - [x] Đúng quy ước ở mục 2.4.
 - [x] Đã cập nhật `checklist-use-case.md`.
 
@@ -319,6 +435,13 @@ Không có body. Chuyển `REQUESTED` → `REFUNDED`, ghi `completedAt`, nhắn 
 
 Không có test: E22 (hai request đồng thời — dựa vào `SELECT … FOR UPDATE` giống `ConcurrentHoldIntegrationTest` nhưng chưa viết test đa luồng riêng), E23, E24 (rollback do Spring `@Transactional`, không có code riêng để test). E25 chính là E5 trên dữ liệu cũ.
 
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+| Test | Loại | Kiểm tra edge case |
+|---|---|---|
+| `NotificationDispatchServiceTest` (13 test) | Unit | P2-E1–P2-E7, P2-E10, P2-E11 |
+| `OutboxIntegrationTest` (3 test) | Integration | P2-E1, P2-E4, P2-E8–P2-E10 |
+
 ### 7.2. Kiểm tra tay
 
 Chạy `mvn spring-boot:run -Dspring-boot.run.profiles=h2`, xem log `[notify]`:
@@ -334,6 +457,14 @@ curl -X POST localhost:8080/api/refunds/<id>/complete -H "Authorization: Bearer 
 
 Kết quả mong đợi: lần đầu `200`, `status = REFUNDED`, log có `[notify] ... Đã hoàn ... VND cho đơn ...`; lần hai `422 INVALID_REFUND_STATE`. Cảnh báo hết giờ / no-show / quá giờ: đặt + trả + check-in một đơn rồi chờ tới mốc, log có `[notify]` tương ứng (job chạy 30 / 60 giây).
 
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+```bash
+mvn spring-boot:run   # đặt và trả một đơn, sau tối đa 5 giây log có [notify SMS] ...
+```
+
+Tài khoản mẫu: mật khẩu `Cowork@123`.
+
 ---
 
 ## 8. Sau khi AI làm xong — tự đánh giá spec
@@ -344,6 +475,16 @@ Kết quả mong đợi: lần đầu `200`, `status = REFUNDED`, log có `[noti
 | Phải chat lại mấy lần để sửa? | 0 (hỏi lại 1 lần trước khi code, 2 câu ở mục 1). |
 | AI làm sai ở đâu? | Không có lỗi phát hiện. |
 | Spec bị hở ở mục nào (thiếu edge case, mơ hồ, thiếu tên file...)? | Request chỉ có 4 gạch đầu dòng. AI tự quyết: (1) "cảnh báo hết giờ sau 15 phút" hiểu là **trước giờ kết thúc 15 phút** theo FR-NOTI-03 / BR-05, và dùng mốc khách tự chọn 10/15/30 (FR-SVC-04); (2) no-show theo đủ BR-16 `min(30 phút, 50% thời lượng)`, mốc đúng biên **chưa** đánh dấu (giống ân hạn quá giờ), không hoàn tiền, **không** trả lượt voucher / phút gói; (3) "thông báo cho quầy" = mọi `RECEPTIONIST` `ACTIVE` cùng chi nhánh, gửi theo email vì bảng `staff` không có SĐT; (4) bảo trì chỉ nhắn đơn `CONFIRMED` chưa kết thúc (không nhắn đơn `HELD` đang thanh toán, không nhắn khách đang `CHECKED_IN` ngồi tại chỗ); bấm bảo trì lần hai không nhắn lại; (5) thêm `GET /api/refunds` để quản lý biết id cần xác nhận; quyền QL, AD; lỗi trạng thái dùng 422 giống `INVALID_BOOKING_STATE`; (6) "đổi chỗ" đã gửi tin từ `booking.md` Prompt 2 nên không làm thêm; (7) chống trùng cảnh báo bằng dòng `notification_job` SENT, khóa là `(booking, END_WARNING, send_at)` — khách đổi số phút sau khi đã nhận cảnh báo có thể nhận thêm một cảnh báo cho mốc mới; chạy nhiều instance có thể gửi trùng vì bảng chưa có unique index. Vấn đề có sẵn chưa sửa: đơn `REFUND_PENDING` (tiền về trễ) chưa ghi dòng `refund` nên không xác nhận hoàn được qua API mới. **SRS / use case cần cập nhật:** BR-16 vẫn ghi **[Giả định]** — cần khách chốt 30 phút / 50%; UC24 / UC26 nên ghi "báo lễ tân qua email". |
+| Lần sau cần bổ sung gì vào template? | Không có. |
+
+**Prompt 2 — Outbox thông báo, nhắc lịch, kênh dự phòng**
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Code chạy đúng ngay lần đầu? | Không hoàn toàn: có lỗi biên dịch và test lệch chữ ký khi sửa hàng loạt, đã sửa trước khi báo xong. |
+| Phải chat lại mấy lần để sửa? | 0. |
+| AI làm sai ở đâu? | Không còn lỗi đã biết. |
+| Spec bị hở ở mục nào (thiếu edge case, mơ hồ, thiếu tên file...)? | AI tự quyết: thêm cột `message` (chốt nội dung lúc ghi) thay vì dựng lại từ `type`; dùng `notification_job` làm outbox, không dùng `outbox_event`; gửi trong lúc giữ khóa dòng. |
 | Lần sau cần bổ sung gì vào template? | Không có. |
 
 ---

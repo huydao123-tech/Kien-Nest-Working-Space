@@ -1,5 +1,6 @@
 package com.cowork.dataaccess.integration;
 
+import com.cowork.dataaccess.enums.NotificationChannel;
 import com.cowork.dataaccess.integration.NotificationSender.Recipient;
 import com.cowork.support.TestCaseLogRule;
 import org.junit.Before;
@@ -100,7 +101,7 @@ public class LoggingNotificationSenderTest {
 
         Throwable error = null;
         try {
-            sender.send(recipient, message);
+            sender.send(NotificationChannel.SMS, recipient, message);
         } catch (RuntimeException e) {
             error = e;
         }

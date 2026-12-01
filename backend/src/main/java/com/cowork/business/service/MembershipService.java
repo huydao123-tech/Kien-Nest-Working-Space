@@ -1,5 +1,6 @@
 package com.cowork.business.service;
 
+import com.cowork.business.exception.ConflictException;
 import com.cowork.business.exception.DomainException;
 import com.cowork.business.exception.NotFoundException;
 import com.cowork.config.PricingProperties;
@@ -56,17 +57,21 @@ public class MembershipService {
     private final ResourceTypeRepository resourceTypes;
     private final PricingService pricing;
     private final PricingProperties pricingProperties;
+    private final CustomerService customers;
+    private final NotificationService notifications;
     private final Clock clock;
 
     public MembershipService(MembershipPlanRepository plans, MembershipPassRepository passes, MembershipUsageRepository usages,
                              ResourceTypeRepository resourceTypes, PricingService pricing, PricingProperties pricingProperties,
-                             Clock clock) {
+                             CustomerService customers, NotificationService notifications, Clock clock) {
         this.plans = plans;
         this.passes = passes;
         this.usages = usages;
         this.resourceTypes = resourceTypes;
         this.pricing = pricing;
         this.pricingProperties = pricingProperties;
+        this.customers = customers;
+        this.notifications = notifications;
         this.clock = clock;
     }
 
@@ -175,6 +180,50 @@ public class MembershipService {
                 .toList();
         int remaining = list.stream().filter(MembershipPassResponse::usable).mapToInt(MembershipPassResponse::remainingMinutes).sum();
         return new MembershipSummary(remaining, list);
+    }
+
+    // ------------------------------------------------------------------
+    // Mua gói (membership.md Prompt 2)
+    // ------------------------------------------------------------------
+
+    /** Gói đang bán, khách xem để mua. */
+    @Transactional(readOnly = true)
+    public List<MembershipPlanDetail> listOnSale() {
+        return plans.findAllByOrderByIdAsc().stream()
+                .filter(p -> p.getStatus() == MembershipPlanStatus.ACTIVE)
+                .map(MembershipPlanDetail::from).toList();
+    }
+
+    /** Tạo gói chờ thanh toán; chưa trừ giờ được. Hạn dùng tạm ghi theo hôm nay, tính lại khi kích hoạt. */
+    public MembershipPass order(Long planId, Long customerId) {
+        MembershipPlan plan = plan(planId);
+        if (plan.getStatus() != MembershipPlanStatus.ACTIVE) {
+            throw new ConflictException("MEMBERSHIP_PLAN_STOPPED", "Gói " + plan.getName() + " đã ngưng bán");
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        MembershipPass pass = new MembershipPass(customers.get(customerId), plan, plan.getTotalMinutes(), now,
+                now.plusDays(plan.getValidDays()));
+        pass.setStatus(MembershipPassStatus.PENDING_PAYMENT);
+        return passes.save(pass);
+    }
+
+    /** Đã thanh toán: gói dùng được từ bây giờ, hạn tính từ lúc kích hoạt. Gọi lại nhiều lần cũng chỉ kích hoạt một lần. */
+    public MembershipPass activate(Long passId) {
+        MembershipPass pass = passes.findByIdForUpdate(passId).orElseThrow(() -> new NotFoundException("Gói thành viên", passId));
+        if (pass.getStatus() != MembershipPassStatus.PENDING_PAYMENT) {
+            return pass;
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        pass.setStatus(MembershipPassStatus.ACTIVE);
+        pass.setPurchasedAt(now);
+        pass.setExpiresAt(now.plusDays(pass.getPlan().getValidDays()));
+        notifications.membershipActivated(pass);
+        return pass;
+    }
+
+    @Transactional(readOnly = true)
+    public MembershipPass pass(Long passId) {
+        return passes.findById(passId).orElseThrow(() -> new NotFoundException("Gói thành viên", passId));
     }
 
     private List<MembershipUsage> activeUsages(Booking booking) {

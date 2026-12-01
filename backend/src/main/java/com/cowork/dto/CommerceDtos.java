@@ -9,6 +9,7 @@ import com.cowork.dataaccess.enums.AddonStatus;
 import com.cowork.dataaccess.enums.DiscountType;
 import com.cowork.dataaccess.enums.MembershipPassStatus;
 import com.cowork.dataaccess.enums.MembershipPlanStatus;
+import com.cowork.dataaccess.enums.PaymentMethod;
 import com.cowork.dataaccess.enums.ResourceTypeCode;
 import com.cowork.dataaccess.enums.VoucherStatus;
 import jakarta.validation.constraints.Min;
@@ -123,6 +124,14 @@ public final class CommerceDtos {
             return new MembershipPlanDetail(p.getId(), p.getName(), p.getTotalMinutes(), p.getValidDays(), p.getPrice(),
                     p.getStatus(), p.getResourceTypes().stream().map(t -> t.getResourceType().getCode()).sorted().toList());
         }
+    }
+
+    /** membership.md Prompt 2: khách mua gói online. */
+    public record BuyPassRequest(@NotNull Long planId, @NotNull PaymentMethod method) {
+    }
+
+    /** Lễ tân bán gói tại quầy: {@code method} CASH hoặc POS. */
+    public record SellPassRequest(@NotNull Long planId, @NotNull PaymentMethod method) {
     }
 
     /**

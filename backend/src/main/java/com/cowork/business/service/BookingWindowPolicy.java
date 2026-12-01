@@ -54,16 +54,14 @@ public class BookingWindowPolicy {
         return range;
     }
 
-    private static void requireOpen(Branch branch, TimeRange range) {
+    /**
+     * Chi nhánh phải đang hoạt động (dùng cho cả gia hạn, UC08). Theo yêu cầu người dùng (2026-11-27) không giới hạn
+     * giờ mở cửa nữa: đặt được mọi giờ trong ngày, kể cả khung vắt qua nửa đêm; {@code open_time}, {@code close_time}
+     * chỉ còn dùng để hiển thị và tính báo cáo lấp đầy.
+     */
+    void requireOpen(Branch branch, TimeRange range) {
         if (branch.getStatus() != BranchStatus.ACTIVE) {
             throw new ConflictException("BRANCH_CLOSED", "Chi nhánh " + branch.getName() + " đang tạm ngưng hoạt động");
-        }
-        boolean sameDay = range.startAt().toLocalDate().equals(range.endAt().toLocalDate());
-        boolean afterOpen = !range.startAt().toLocalTime().isBefore(branch.getOpenTime());
-        boolean beforeClose = !range.endAt().toLocalTime().isAfter(branch.getCloseTime());
-        if (!sameDay || !afterOpen || !beforeClose) {
-            throw new DomainException("OUTSIDE_OPENING_HOURS",
-                    "Chi nhánh " + branch.getName() + " mở cửa từ " + branch.getOpenTime() + " đến " + branch.getCloseTime());
         }
     }
 }

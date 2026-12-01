@@ -2,3 +2,7 @@ target/
 *.iml
 .idea/
 .vscode/
+
+# Giao diện đã build từ ../frontend và ảnh tải lên
+src/main/resources/static/
+uploads/

@@ -66,6 +66,10 @@ public class SpaceResource {
     @OneToMany(mappedBy = "resource", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ResourceAmenity> amenities = new ArrayList<>();
 
+    /** FR-CHK-08: khách vừa check-out, chờ dọn. */
+    @Column(name = "needs_cleaning", nullable = false)
+    private boolean needsCleaning = false;
+
     protected SpaceResource() {
     }
 
@@ -162,5 +166,13 @@ public class SpaceResource {
     public void addAmenity(ResourceAmenity amenity) {
         amenity.setResource(this);
         amenities.add(amenity);
+    }
+
+    public boolean isNeedsCleaning() {
+        return needsCleaning;
+    }
+
+    public void setNeedsCleaning(boolean needsCleaning) {
+        this.needsCleaning = needsCleaning;
     }
 }

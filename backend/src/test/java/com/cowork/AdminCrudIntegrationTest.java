@@ -55,11 +55,15 @@ class AdminCrudIntegrationTest extends IntegrationTest {
 
         Map<String, Object> renamed = new HashMap<>(branch);
         renamed.put("name", "Cowork Sông Hàn");
+        // FR-AUTH-04: quản lý của chi nhánh khác không sửa được
         send(put("/api/admin/branches/" + id), renamed, managerAuth())
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("BRANCH_FORBIDDEN"));
+        send(put("/api/admin/branches/" + id), renamed, adminAuth())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Cowork Sông Hàn"));
         renamed.put("closeTime", "07:00:00");
-        send(put("/api/admin/branches/" + id), renamed, managerAuth())
+        send(put("/api/admin/branches/" + id), renamed, adminAuth())
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("INVALID_TIME_RANGE"));
         mvc.perform(get("/api/admin/branches/" + id).header(AUTHORIZATION, technicianAuth())).andExpect(status().isOk());
@@ -82,7 +86,7 @@ class AdminCrudIntegrationTest extends IntegrationTest {
     @Test
     void managerManagesResourceAndItsAmenities() throws Exception {
         Map<String, Object> resource = new HashMap<>(Map.of("code", "HD-99", "name", "Hot Desk thử", "type", "HOT_DESK",
-                "capacity", 1, "amenities", List.of(Map.of("code", "power_outlet", "quantity", 2))));
+                "capacity", 1, "zoneId", hcmZoneId(), "amenities", List.of(Map.of("code", "power_outlet", "quantity", 2))));
         send(post("/api/admin/resources"), resource, receptionistAuth()).andExpect(status().isForbidden());
         String id = body(send(post("/api/admin/resources"), resource, managerAuth())
                 .andExpect(status().isCreated())
@@ -234,6 +238,10 @@ class AdminCrudIntegrationTest extends IntegrationTest {
             request.header(AUTHORIZATION, auth);
         }
         return mvc.perform(request);
+    }
+
+    private long hcmZoneId() throws Exception {
+        return body(mvc.perform(get("/api/admin/zones").header(AUTHORIZATION, adminAuth()))).get(0).get("id").asLong();
     }
 
     private String hcmBranchId() throws Exception {

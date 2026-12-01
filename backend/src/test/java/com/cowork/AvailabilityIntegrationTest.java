@@ -122,9 +122,8 @@ class AvailabilityIntegrationTest extends IntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
 
-        search("HOT_DESK", "21:00", "23:00", 1, null)
-                .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.code").value("OUTSIDE_OPENING_HOURS"));
+        // Không giới hạn giờ mở cửa nữa: 21:00–23:00 tìm được
+        search("HOT_DESK", "21:00", "23:00", 1, null).andExpect(status().isOk());
 
         search("HOT_DESK", "09:00", "09:30", 1, null)
                 .andExpect(status().isUnprocessableEntity())
@@ -136,7 +135,7 @@ class AvailabilityIntegrationTest extends IntegrationTest {
     }
 
     @Test
-    void holdAppliesTheSameOpeningHoursRule() throws Exception {
+    void holdIsAllowedOutsideFormerOpeningHours() throws Exception {
         Map<String, Object> request = Map.of(
                 "resourceId", resource("HD-06").getId(),
                 "startAt", "2026-11-09T21:00:00",
@@ -145,8 +144,7 @@ class AvailabilityIntegrationTest extends IntegrationTest {
                 "contact", Map.of("fullName", "Lê Văn C", "phone", "0901234567"));
 
         mvc.perform(post("/api/bookings").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(request)))
-                .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.code").value("OUTSIDE_OPENING_HOURS"));
+                .andExpect(status().isCreated());
     }
 
     private ResultActions search(String type, String from, String to, int partySize, String amenities) throws Exception {

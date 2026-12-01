@@ -1,5 +1,7 @@
 package com.cowork.business.service;
 
+import com.cowork.dataaccess.enums.StaffRole;
+import com.cowork.dto.Actor;
 import com.cowork.business.exception.ConflictException;
 import com.cowork.business.exception.DomainException;
 import com.cowork.business.exception.NotFoundException;
@@ -73,6 +75,8 @@ public class CatalogServiceTest {
     private SpaceResourceRepository resources;
     private AmenityRepository amenities;
     private PriceRuleRepository priceRules;
+    private static final Actor MANAGER = Actor.staff(2L, StaffRole.MANAGER);
+
     private CatalogService service;
     private Branch branch;
     private Zone zone;
@@ -90,7 +94,7 @@ public class CatalogServiceTest {
         resources = mock(SpaceResourceRepository.class);
         amenities = mock(AmenityRepository.class);
         priceRules = mock(PriceRuleRepository.class);
-        service = new CatalogService(branches, zones, resourceTypes, resources, amenities, priceRules, clock);
+        service = new CatalogService(branches, zones, resourceTypes, resources, amenities, priceRules, mock(AuditService.class), clock);
 
         branch = new Branch("HCM-Q1", "Cowork Nguyễn Huệ", "72 Nguyễn Huệ", OPEN, CLOSE);
         branch.setId(1L);
@@ -556,7 +560,7 @@ public class CatalogServiceTest {
         PriceRuleRequest request = new PriceRuleRequest(ResourceTypeCode.HOT_DESK, DayType.WEEKDAY, 540, 1080, 25_000, " Cao điểm ");
         log.input("request = {}", request);
 
-        PriceRuleDetail detail = service.createPriceRule(request);
+        PriceRuleDetail detail = service.createPriceRule(request, MANAGER);
 
         log.output("startMinute = {}, endMinute = {}, label = {}", detail.startMinute(), detail.endMinute(), detail.label());
         assertEquals(540, detail.startMinute());
@@ -572,7 +576,7 @@ public class CatalogServiceTest {
         PriceRuleRequest request = new PriceRuleRequest(ResourceTypeCode.HOT_DESK, DayType.WEEKDAY, 539, 1080, 25_000, "Cao điểm");
         log.input("request = {}", request);
 
-        ConflictException thrown = assertThrows(ConflictException.class, () -> service.createPriceRule(request));
+        ConflictException thrown = assertThrows(ConflictException.class, () -> service.createPriceRule(request, MANAGER));
 
         log.output("code = {}", thrown.code());
         assertEquals("PRICE_RULE_OVERLAP", thrown.code());
@@ -585,7 +589,7 @@ public class CatalogServiceTest {
         PriceRuleRequest request = new PriceRuleRequest(ResourceTypeCode.HOT_DESK, DayType.WEEKDAY, 600, 600, 25_000, "Sai");
         log.input("request = {}", request);
 
-        DomainException thrown = assertThrows(DomainException.class, () -> service.createPriceRule(request));
+        DomainException thrown = assertThrows(DomainException.class, () -> service.createPriceRule(request, MANAGER));
 
         log.output("code = {}", thrown.code());
         assertEquals("INVALID_TIME_RANGE", thrown.code());
@@ -601,7 +605,7 @@ public class CatalogServiceTest {
         PriceRuleRequest request = new PriceRuleRequest(ResourceTypeCode.HOT_DESK, DayType.WEEKDAY, 0, 540, 19_000, "Sáng");
         log.input("id = {}, request = {}", 1L, request);
 
-        PriceRuleDetail detail = service.updatePriceRule(1L, request);
+        PriceRuleDetail detail = service.updatePriceRule(1L, request, MANAGER);
 
         log.output("id = {}", detail.id());
         assertEquals(Long.valueOf(1L), detail.id());
@@ -615,7 +619,7 @@ public class CatalogServiceTest {
         // Không có mức giá.
         log.input("id = {}", 99L);
 
-        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.deletePriceRule(99L));
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.deletePriceRule(99L, MANAGER));
 
         log.output("code = {}", thrown.code());
         assertEquals("NOT_FOUND", thrown.code());

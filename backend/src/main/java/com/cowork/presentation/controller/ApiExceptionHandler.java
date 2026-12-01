@@ -3,6 +3,7 @@ package com.cowork.presentation.controller;
 import com.cowork.business.exception.AuthenticationFailedException;
 import com.cowork.business.exception.ConflictException;
 import com.cowork.business.exception.DomainException;
+import com.cowork.business.exception.ForbiddenException;
 import com.cowork.business.exception.NotFoundException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.util.stream.Collectors;
 
@@ -24,6 +26,17 @@ class ApiExceptionHandler {
     @ExceptionHandler(AuthenticationFailedException.class)
     ProblemDetail authenticationFailed(AuthenticationFailedException e) {
         return problem(HttpStatus.UNAUTHORIZED, e.code(), e.getMessage());
+    }
+
+    /** FR-AUTH-04: dữ liệu của chi nhánh khác. */
+    @ExceptionHandler(ForbiddenException.class)
+    ProblemDetail forbidden(ForbiddenException e) {
+        return problem(HttpStatus.FORBIDDEN, e.code(), e.getMessage());
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ProblemDetail uploadTooLarge() {
+        return problem(HttpStatus.BAD_REQUEST, "FILE_TOO_LARGE", "Ảnh tải lên quá lớn");
     }
 
     @ExceptionHandler(NotFoundException.class)

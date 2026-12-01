@@ -52,6 +52,10 @@ public class Staff {
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
+    /** Token phát trước mốc này bị từ chối (khóa, đổi mật khẩu / quyền). Rỗng = không chặn. */
+    @Column(name = "tokens_valid_from")
+    private LocalDateTime tokensValidFrom;
+
     public Staff() {
     }
 
@@ -136,6 +140,14 @@ public class Staff {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public LocalDateTime getTokensValidFrom() {
+        return tokensValidFrom;
+    }
+
+    public void setTokensValidFrom(LocalDateTime tokensValidFrom) {
+        this.tokensValidFrom = tokensValidFrom;
     }
 }
 

@@ -2,21 +2,27 @@ package com.cowork.business.service;
 
 import com.cowork.business.exception.DomainException;
 import com.cowork.business.exception.NotFoundException;
+import com.cowork.config.PaymentProperties;
 import com.cowork.dataaccess.entity.Booking;
 import com.cowork.dataaccess.entity.Payment;
 import com.cowork.dataaccess.entity.Refund;
+import com.cowork.dataaccess.entity.SpaceResource;
 import com.cowork.dataaccess.enums.PaymentStatus;
 import com.cowork.dataaccess.enums.RefundStatus;
+import com.cowork.dataaccess.enums.StaffRole;
 import com.cowork.dataaccess.repository.PaymentRepository;
 import com.cowork.dataaccess.repository.RefundRepository;
 import com.cowork.dataaccess.valueobject.Money;
+import com.cowork.dto.Actor;
 import com.cowork.dto.RefundDtos.RefundResponse;
 import com.cowork.support.MutableClock;
 import com.cowork.support.TestCaseLogRule;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -29,8 +35,10 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -43,6 +51,8 @@ public class RefundServiceTest {
 
     @Rule
     public final TestCaseLogRule log = new TestCaseLogRule();
+
+    private static final Actor MANAGER = Actor.staff(2L, StaffRole.MANAGER);
 
     private PaymentRepository payments;
     private RefundRepository refunds;
@@ -57,10 +67,12 @@ public class RefundServiceTest {
         notifications = mock(NotificationService.class);
         MutableClock clock = new MutableClock(ZoneId.of("Asia/Ho_Chi_Minh"));
         clock.set(NOW);
-        service = new RefundService(payments, refunds, notifications, clock);
+        service = new RefundService(payments, refunds, notifications, mock(AuditService.class),
+                new PaymentProperties(Duration.ofMinutes(15), Duration.ofMinutes(2), Duration.ofHours(24), 5, Duration.ofMinutes(5), Duration.ofMinutes(30)), clock);
         booking = new Booking();
         booking.setId(BOOKING_ID);
         booking.setCode("BKTEST0001");
+        booking.setResource(new SpaceResource("HD-01", "Hot desk 1", null, 1));
         when(refunds.save(any(Refund.class))).thenAnswer(call -> call.getArgument(0));
     }
 
@@ -180,7 +192,7 @@ public class RefundServiceTest {
         Long refundId = refund.getId();
         log.input("refundId = {}", refundId);
 
-        RefundResponse response = service.complete(refundId);
+        RefundResponse response = service.complete(refundId, MANAGER);
 
         log.output("status = {}, completedAt = {}, bookingCode = {}", refund.getStatus(), refund.getCompletedAt(), response.bookingCode());
         assertEquals(RefundStatus.REFUNDED, refund.getStatus());
@@ -197,7 +209,7 @@ public class RefundServiceTest {
         Long refundId = refund.getId();
         log.input("refundId = {}", refundId);
 
-        DomainException thrown = assertThrows(DomainException.class, () -> service.complete(refundId));
+        DomainException thrown = assertThrows(DomainException.class, () -> service.complete(refundId, MANAGER));
 
         log.output("code = {}", thrown.code());
         assertEquals("INVALID_REFUND_STATE", thrown.code());
@@ -207,17 +219,17 @@ public class RefundServiceTest {
 
     // Viewpoint: VP3
     @Test
-    public void test_complete_Failed_010() {
-        // Yêu cầu đã thất bại: không xác nhận được.
-        Refund refund = refundIn(RefundStatus.FAILED, 140_000);
+    public void test_complete_Processing_010() {
+        // Yêu cầu đang xử lý ở cổng: không cho hoàn tay (tránh hoàn hai lần).
+        Refund refund = refundIn(RefundStatus.PROCESSING, 140_000);
         Long refundId = refund.getId();
         log.input("refundId = {}", refundId);
 
-        DomainException thrown = assertThrows(DomainException.class, () -> service.complete(refundId));
+        DomainException thrown = assertThrows(DomainException.class, () -> service.complete(refundId, MANAGER));
 
         log.output("code = {}, status = {}", thrown.code(), refund.getStatus());
         assertEquals("INVALID_REFUND_STATE", thrown.code());
-        assertEquals(RefundStatus.FAILED, refund.getStatus());
+        assertEquals(RefundStatus.PROCESSING, refund.getStatus());
     }
 
     // Viewpoint: VP7
@@ -227,7 +239,7 @@ public class RefundServiceTest {
         Long refundId = 99L;
         log.input("refundId = {}", refundId);
 
-        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.complete(refundId));
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.complete(refundId, MANAGER));
 
         log.output("code = {}", thrown.code());
         assertEquals("NOT_FOUND", thrown.code());
@@ -244,7 +256,7 @@ public class RefundServiceTest {
         when(refunds.findWithBookingByStatus(status)).thenReturn(List.of(refund(1L, 100_000), refund(2L, 50_000)));
         log.input("status = {}", status);
 
-        List<RefundResponse> result = service.list(status);
+        List<RefundResponse> result = service.list(status, MANAGER);
 
         log.output("ids = {}, bookingId = {}", result.stream().map(RefundResponse::id).toList(), result.get(0).bookingId());
         assertEquals(List.of(1L, 2L), result.stream().map(RefundResponse::id).toList());
@@ -259,7 +271,7 @@ public class RefundServiceTest {
         when(refunds.findWithBookingByStatus(status)).thenReturn(List.of(refund(5L, 70_000)));
         log.input("status = {}", status);
 
-        List<RefundResponse> result = service.list(status);
+        List<RefundResponse> result = service.list(status, MANAGER);
 
         log.output("size = {}, amount = {}", result.size(), result.get(0).amount());
         assertEquals(1, result.size());
@@ -273,13 +285,144 @@ public class RefundServiceTest {
         RefundStatus status = RefundStatus.REQUESTED;
         log.input("status = {}", status);
 
-        List<RefundResponse> result = service.list(status);
+        List<RefundResponse> result = service.list(status, MANAGER);
 
         log.output("size = {}", result.size());
         assertTrue(result.isEmpty());
     }
 
     /** Yêu cầu hoàn trên giao dịch thành công của {@link #booking}, tìm được bằng {@code findByIdForUpdate}. */
+    // ---------- hoàn tự động qua cổng (thanh-toan.md) ----------
+
+    // Viewpoint: VP4, VP8
+    @Test
+    public void test_request_SplitsAcrossPayments_015() {
+        // Đơn trả hai lần (100.000 rồi bù 40.000): hoàn 140.000 chia vào hai giao dịch, mới nhất trước.
+        when(payments.findByBookingId(BOOKING_ID)).thenReturn(List.of(payment(1L, 100_000, PaymentStatus.SUCCEEDED),
+                payment(2L, 40_000, PaymentStatus.SUCCEEDED)));
+        Money amount = Money.vnd(140_000);
+        log.input("booking = {}, amount = {}", BOOKING_ID, amount);
+
+        service.request(booking, amount, REASON, NOW);
+
+        ArgumentCaptor<Refund> captor = ArgumentCaptor.forClass(Refund.class);
+        verify(refunds, times(2)).save(captor.capture());
+        List<Long> parts = captor.getAllValues().stream().map(Refund::getAmount).toList();
+        log.output("parts = {}", parts);
+        assertEquals(List.of(40_000L, 100_000L), parts);
+    }
+
+    // Viewpoint: VP3
+    @Test
+    public void test_begin_Requested_016() {
+        // Đang chờ hoàn: nhận xử lý, khóa chống trùng cố định theo yêu cầu.
+        Refund refund = refundIn(RefundStatus.REQUESTED, 140_000);
+        log.input("refundId = {}", refund.getId());
+
+        Optional<RefundService.RefundCommand> command = service.begin(refund.getId());
+
+        log.output("status = {}, attempts = {}, key = {}", refund.getStatus(), refund.getAttempts(), command.orElseThrow().idempotencyKey());
+        assertEquals(RefundStatus.PROCESSING, refund.getStatus());
+        assertEquals(1, refund.getAttempts());
+        assertEquals("refund-" + refund.getId(), command.orElseThrow().idempotencyKey());
+    }
+
+    // Viewpoint: VP3
+    @Test
+    public void test_begin_LatePaymentWaitsForChoice_017() {
+        // BR-11: chưa hết 30 phút chọn chỗ khác → chưa hoàn; cận trên: đúng 30 phút → hoàn.
+        Refund refund = refundIn(RefundStatus.REQUESTED, 140_000);
+        refund.setReason(RefundService.LATE_PAYMENT);
+        refund.setRequestedAt(NOW.minusMinutes(30).plusSeconds(1));
+        log.input("refundId = {}", refund.getId());
+
+        boolean early = service.begin(refund.getId()).isPresent();
+        refund.setRequestedAt(NOW.minusMinutes(30));
+        boolean onTime = service.begin(refund.getId()).isPresent();
+
+        log.output("early = {}, onTime = {}", early, onTime);
+        assertFalse(early);
+        assertTrue(onTime);
+    }
+
+    // Viewpoint: VP3
+    @Test
+    public void test_begin_StuckProcessing_018() {
+        // PROCESSING kẹt quá 5 phút (server chết giữa chừng) → nhận lại; chưa quá 5 phút → bỏ qua.
+        Refund refund = refundIn(RefundStatus.PROCESSING, 140_000);
+        refund.setProcessingAt(NOW.minusMinutes(5));
+        log.input("refundId = {}", refund.getId());
+
+        boolean atLimit = service.begin(refund.getId()).isPresent();
+        refund.setProcessingAt(NOW.minusMinutes(5).minusSeconds(1));
+        boolean stuck = service.begin(refund.getId()).isPresent();
+
+        log.output("atLimit = {}, stuck = {}", atLimit, stuck);
+        assertFalse(atLimit);
+        assertTrue(stuck);
+    }
+
+    // Viewpoint: VP3
+    @Test
+    public void test_fail_BelowMaxAttempts_019() {
+        // Lỗi lần 4/5: quay lại REQUESTED để thử tiếp.
+        Refund refund = refundIn(RefundStatus.PROCESSING, 140_000);
+        refund.setAttempts(4);
+        log.input("refundId = {}, error = {}", refund.getId(), "timeout");
+
+        service.fail(refund.getId(), "timeout");
+
+        log.output("status = {}, lastError = {}", refund.getStatus(), refund.getLastError());
+        assertEquals(RefundStatus.REQUESTED, refund.getStatus());
+        assertEquals("timeout", refund.getLastError());
+        verify(notifications, never()).alertStaff(any(), any(), any(), anyString());
+    }
+
+    // Viewpoint: VP3, VP8
+    @Test
+    public void test_fail_MaxAttempts_020() {
+        // Lỗi lần 5/5: FAILED và báo quản lý.
+        Refund refund = refundIn(RefundStatus.PROCESSING, 140_000);
+        refund.setAttempts(5);
+        log.input("refundId = {}, error = {}", refund.getId(), "timeout");
+
+        service.fail(refund.getId(), "timeout");
+
+        log.output("status = {}", refund.getStatus());
+        assertEquals(RefundStatus.FAILED, refund.getStatus());
+        verify(notifications).alertStaff(any(), any(), any(), anyString());
+    }
+
+    // Viewpoint: VP3
+    @Test
+    public void test_retry_Failed_021() {
+        // Quản lý cho thử lại: về REQUESTED, đếm lại từ 0.
+        Refund refund = refundIn(RefundStatus.FAILED, 140_000);
+        refund.setAttempts(5);
+        log.input("refundId = {}", refund.getId());
+
+        service.retry(refund.getId(), MANAGER);
+
+        log.output("status = {}, attempts = {}", refund.getStatus(), refund.getAttempts());
+        assertEquals(RefundStatus.REQUESTED, refund.getStatus());
+        assertEquals(0, refund.getAttempts());
+    }
+
+    // Viewpoint: VP3
+    @Test
+    public void test_cancelLatePaymentRefund_AlreadyProcessing_022() {
+        // Đã gửi sang cổng: không cho chọn chỗ khác nữa.
+        Refund refund = refundIn(RefundStatus.PROCESSING, 140_000);
+        refund.setReason(RefundService.LATE_PAYMENT);
+        when(refunds.findByPaymentBookingIdOrderByIdAsc(BOOKING_ID)).thenReturn(List.of(refund));
+        log.input("booking = {}", BOOKING_ID);
+
+        DomainException thrown = assertThrows(DomainException.class, () -> service.cancelLatePaymentRefund(booking));
+
+        log.output("code = {}", thrown.code());
+        assertEquals("REFUND_IN_PROGRESS", thrown.code());
+    }
+
     private Refund refundIn(RefundStatus status, long amount) {
         Refund r = refund(20L, amount);
         r.setStatus(status);

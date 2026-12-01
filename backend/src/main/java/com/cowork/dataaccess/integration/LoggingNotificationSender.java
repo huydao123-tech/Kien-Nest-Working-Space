@@ -1,5 +1,6 @@
 package com.cowork.dataaccess.integration;
 
+import com.cowork.dataaccess.enums.NotificationChannel;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -11,8 +12,8 @@ class LoggingNotificationSender implements NotificationSender {
     private static final Logger log = LoggerFactory.getLogger(LoggingNotificationSender.class);
 
     @Override
-    public void send(Recipient recipient, String message) {
-        log.info("[notify] {} ({}): {}", recipient.fullName(), maskPhone(recipient.phone()), message);
+    public void send(NotificationChannel channel, Recipient recipient, String message) {
+        log.info("[notify {}] {} ({}): {}", channel, recipient.fullName(), maskPhone(recipient.phone()), message);
     }
 
     /** NFR-09: không ghi đầy đủ số điện thoại vào log. Người nhận không có SĐT (nhân viên, chỉ có email) ghi "-". */

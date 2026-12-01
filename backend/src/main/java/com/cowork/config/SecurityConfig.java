@@ -2,6 +2,7 @@ package com.cowork.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -27,11 +28,11 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
 
-import javax.crypto.SecretKey;
-import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * UC01, UC23: xác thực bằng JWT (HS256, không lưu phiên) và phân quyền theo vai trò (RBAC).
@@ -49,11 +50,13 @@ class SecurityConfig {
 
     /** API ai cũng gọi được, kể cả không gửi token: đăng ký / đăng nhập, tra cứu chỗ trống, khách vãng lai đặt chỗ và thanh toán. */
     private static final String[] PUBLIC_GET = {
-            "/api/branches", "/api/branches/*/floor-plan", "/api/amenities", "/api/availability", "/api/addons"};
+            "/api/branches", "/api/branches/*/floor-plan", "/api/amenities", "/api/availability", "/api/availability/suggestions",
+            "/api/addons", "/api/menu", "/api/membership-plans", "/uploads/**"};
     private static final String[] PUBLIC_POST = {
-            "/api/auth/otp", "/api/auth/register/phone", "/api/auth/register/email",
+            "/api/auth/guest", "/api/auth/otp", "/api/auth/register/phone", "/api/auth/register/email",
             "/api/auth/login", "/api/auth/login/otp", "/api/auth/staff/login", "/api/auth/password/reset",
-            "/api/bookings", "/api/bookings/*/payments",
+            "/api/bookings", "/api/bookings/auto-assign", "/api/bookings/*/payments",
+            "/api/kiosk/check-ins", "/api/kiosk/check-outs",
             "/api/payments/webhook", "/api/payments/sandbox/**"};
 
     @Bean
@@ -63,8 +66,12 @@ class SecurityConfig {
                 // /h2-console (chỉ có ở profile h2) hiển thị trong frame
                 .headers(h -> h.frameOptions(f -> f.sameOrigin()))
                 .authorizeHttpRequests(a -> a
+                        // SSE (màn hình vận hành): request đã xác thực lúc mở, lần dispatch bất đồng bộ không mang token
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, PUBLIC_GET).permitAll()
                         .requestMatchers(HttpMethod.POST, PUBLIC_POST).permitAll()
+                        // Giao diện đã build (frontend/ → resources/static), chỉ có file tĩnh
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/favicon.svg").permitAll()
                         .requestMatchers("/h2-console/**", "/error").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o
@@ -91,11 +98,12 @@ class SecurityConfig {
 
     /** Hạn token so với {@link Clock} của ứng dụng (test tua được đồng hồ), và chỉ nhận token do chính hệ thống phát hành. */
     @Bean
-    JwtDecoder jwtDecoder(AuthProperties properties, Clock clock) {
+    JwtDecoder jwtDecoder(AuthProperties properties, Clock clock, TokenRevocationValidator revocation) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(secretKey(properties)).macAlgorithm(MacAlgorithm.HS256).build();
         JwtTimestampValidator timestamps = new JwtTimestampValidator();
         timestamps.setClock(clock);
-        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(timestamps, new JwtIssuerValidator(properties.jwtIssuer())));
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(timestamps, new JwtIssuerValidator(properties.jwtIssuer()),
+                revocation));
         return decoder;
     }
 

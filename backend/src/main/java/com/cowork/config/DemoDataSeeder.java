@@ -5,18 +5,20 @@ import com.cowork.dataaccess.entity.Amenity;
 import com.cowork.dataaccess.entity.Branch;
 import com.cowork.dataaccess.entity.MembershipPlan;
 import com.cowork.dataaccess.entity.MembershipPlanResourceType;
+import com.cowork.dataaccess.entity.MenuCategory;
+import com.cowork.dataaccess.entity.MenuItem;
+import com.cowork.dataaccess.entity.PriceRule;
 import com.cowork.dataaccess.entity.ResourceAmenity;
+import com.cowork.dataaccess.entity.ResourceType;
+import com.cowork.dataaccess.entity.SpaceResource;
 import com.cowork.dataaccess.entity.Staff;
 import com.cowork.dataaccess.entity.Voucher;
 import com.cowork.dataaccess.entity.VoucherResourceType;
 import com.cowork.dataaccess.entity.Zone;
 import com.cowork.dataaccess.enums.DayType;
-import com.cowork.dataaccess.entity.PriceRule;
-import com.cowork.dataaccess.entity.SpaceResource;
 import com.cowork.dataaccess.enums.DiscountType;
 import com.cowork.dataaccess.enums.MembershipPlanStatus;
 import com.cowork.dataaccess.enums.ResourceTypeCode;
-import com.cowork.dataaccess.entity.ResourceType;
 import com.cowork.dataaccess.enums.StaffRole;
 import com.cowork.dataaccess.enums.StaffStatus;
 import com.cowork.dataaccess.enums.VoucherStatus;
@@ -24,9 +26,11 @@ import com.cowork.dataaccess.repository.AddonRepository;
 import com.cowork.dataaccess.repository.AmenityRepository;
 import com.cowork.dataaccess.repository.BranchRepository;
 import com.cowork.dataaccess.repository.MembershipPlanRepository;
+import com.cowork.dataaccess.repository.MenuCategoryRepository;
+import com.cowork.dataaccess.repository.MenuItemRepository;
 import com.cowork.dataaccess.repository.PriceRuleRepository;
-import com.cowork.dataaccess.repository.SpaceResourceRepository;
 import com.cowork.dataaccess.repository.ResourceTypeRepository;
+import com.cowork.dataaccess.repository.SpaceResourceRepository;
 import com.cowork.dataaccess.repository.StaffRepository;
 import com.cowork.dataaccess.repository.VoucherRepository;
 import com.cowork.dataaccess.repository.ZoneRepository;
@@ -85,13 +89,15 @@ class DemoDataSeeder implements CommandLineRunner {
     private final AddonRepository addons;
     private final VoucherRepository vouchers;
     private final MembershipPlanRepository plans;
+    private final MenuCategoryRepository menuCategories;
+    private final MenuItemRepository menuItems;
     private final PasswordEncoder passwordEncoder;
     private final Clock clock;
 
     DemoDataSeeder(ResourceTypeRepository resourceTypes, SpaceResourceRepository resources, PriceRuleRepository priceRules,
                    BranchRepository branches, ZoneRepository zones, AmenityRepository amenities, StaffRepository staff,
                    AddonRepository addons, VoucherRepository vouchers, MembershipPlanRepository plans,
-                   PasswordEncoder passwordEncoder, Clock clock) {
+                   MenuCategoryRepository menuCategories, MenuItemRepository menuItems, PasswordEncoder passwordEncoder, Clock clock) {
         this.resourceTypes = resourceTypes;
         this.resources = resources;
         this.priceRules = priceRules;
@@ -102,6 +108,8 @@ class DemoDataSeeder implements CommandLineRunner {
         this.addons = addons;
         this.vouchers = vouchers;
         this.plans = plans;
+        this.menuCategories = menuCategories;
+        this.menuItems = menuItems;
         this.passwordEncoder = passwordEncoder;
         this.clock = clock;
     }
@@ -168,6 +176,23 @@ class DemoDataSeeder implements CommandLineRunner {
         addons.save(new Addon(branch, "MIC", "Micro không dây", 4, 15_000));
         seedVouchers(types);
         seedPlans(types);
+        seedMenu(branch);
+    }
+
+    /** UC10: thực đơn mẫu giống db/data.sql. */
+    private void seedMenu(Branch branch) {
+        MenuCategory coffee = menuCategories.save(new MenuCategory("Cà phê", 1));
+        MenuCategory tea = menuCategories.save(new MenuCategory("Trà và nước ép", 2));
+        MenuCategory snack = menuCategories.save(new MenuCategory("Đồ ăn nhẹ", 3));
+        MenuItem juice = new MenuItem(branch, tea, "Nước cam ép", 35_000, true);
+        juice.setAvailable(false);
+        menuItems.saveAll(List.of(
+                new MenuItem(branch, coffee, "Cà phê sữa đá", 29_000, true),
+                new MenuItem(branch, coffee, "Bạc xỉu", 32_000, true),
+                new MenuItem(branch, tea, "Trà đào cam sả", 39_000, true),
+                juice,
+                new MenuItem(branch, snack, "Bánh mì thịt", 25_000, false),
+                new MenuItem(branch, snack, "Bánh croissant", 30_000, false)));
     }
 
     /** UC23: mỗi vai trò một tài khoản, cùng mật khẩu {@value #DEMO_PASSWORD}; một tài khoản bị khóa. */

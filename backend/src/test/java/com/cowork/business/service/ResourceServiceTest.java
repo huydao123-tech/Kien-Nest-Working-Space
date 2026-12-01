@@ -9,8 +9,11 @@ import com.cowork.dataaccess.entity.SpaceResource;
 import com.cowork.dataaccess.enums.BookingStatus;
 import com.cowork.dataaccess.enums.ResourceStatus;
 import com.cowork.dataaccess.enums.ResourceTypeCode;
+import com.cowork.dataaccess.enums.StaffRole;
 import com.cowork.dataaccess.repository.BookingRepository;
+import com.cowork.dataaccess.repository.MaintenanceWindowRepository;
 import com.cowork.dataaccess.repository.SpaceResourceRepository;
+import com.cowork.dto.Actor;
 import com.cowork.support.MutableClock;
 import com.cowork.support.TestCaseLogRule;
 import org.junit.Before;
@@ -44,6 +47,8 @@ public class ResourceServiceTest {
     @Rule
     public final TestCaseLogRule log = new TestCaseLogRule();
 
+    private static final Actor TECHNICIAN = Actor.staff(4L, StaffRole.TECHNICIAN);
+
     private SpaceResourceRepository resources;
     private BookingRepository bookings;
     private NotificationService notifications;
@@ -57,10 +62,11 @@ public class ResourceServiceTest {
         notifications = mock(NotificationService.class);
         MutableClock clock = new MutableClock(ZoneId.of("Asia/Ho_Chi_Minh"));
         clock.set(NOW);
-        service = new ResourceService(resources, bookings, notifications, clock);
+        service = new ResourceService(resources, bookings, notifications, mock(MaintenanceWindowRepository.class),
+                mock(AuditService.class), clock);
         resource = new SpaceResource("MR-01", "Phòng họp", new ResourceType(ResourceTypeCode.MEETING_ROOM, "Phòng họp", null), CAPACITY);
         resource.setId(ID);
-        when(resources.findById(ID)).thenReturn(Optional.of(resource));
+        when(resources.findByIdForUpdate(ID)).thenReturn(Optional.of(resource));
         when(resources.save(any(SpaceResource.class))).thenAnswer(call -> call.getArgument(0));
     }
 
@@ -165,7 +171,7 @@ public class ResourceServiceTest {
         // Vị trí đang khai thác → bảo trì.
         log.input("id = {}", ID);
 
-        SpaceResource result = service.markMaintenance(ID);
+        SpaceResource result = service.markMaintenance(ID, TECHNICIAN);
 
         log.output("status = {}", result.getStatus());
         assertEquals(ResourceStatus.MAINTENANCE, result.getStatus());
@@ -179,7 +185,7 @@ public class ResourceServiceTest {
         resource.setStatus(ResourceStatus.INACTIVE);
         log.input("id = {}", ID);
 
-        DomainException thrown = assertThrows(DomainException.class, () -> service.markMaintenance(ID));
+        DomainException thrown = assertThrows(DomainException.class, () -> service.markMaintenance(ID, TECHNICIAN));
 
         log.output("code = {}, status = {}", thrown.code(), resource.getStatus());
         assertEquals("RESOURCE_INACTIVE", thrown.code());
@@ -193,7 +199,7 @@ public class ResourceServiceTest {
         // Không có vị trí.
         log.input("id = {}", 99L);
 
-        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.markMaintenance(99L));
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.markMaintenance(99L, TECHNICIAN));
 
         log.output("code = {}", thrown.code());
         assertEquals("NOT_FOUND", thrown.code());
@@ -208,7 +214,7 @@ public class ResourceServiceTest {
         resource.setStatus(ResourceStatus.MAINTENANCE);
         log.input("id = {}", ID);
 
-        SpaceResource result = service.reactivate(ID);
+        SpaceResource result = service.reactivate(ID, TECHNICIAN);
 
         log.output("status = {}", result.getStatus());
         assertEquals(ResourceStatus.ACTIVE, result.getStatus());
@@ -221,7 +227,7 @@ public class ResourceServiceTest {
         // Không có vị trí.
         log.input("id = {}", 99L);
 
-        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.reactivate(99L));
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.reactivate(99L, TECHNICIAN));
 
         log.output("code = {}", thrown.code());
         assertEquals("NOT_FOUND", thrown.code());
@@ -239,7 +245,7 @@ public class ResourceServiceTest {
                 .thenReturn(List.of(first, second));
         log.input("id = {}", ID);
 
-        SpaceResource result = service.markMaintenance(ID);
+        SpaceResource result = service.markMaintenance(ID, TECHNICIAN);
 
         log.output("status = {}", result.getStatus());
         assertEquals(ResourceStatus.MAINTENANCE, result.getStatus());
@@ -256,7 +262,7 @@ public class ResourceServiceTest {
                 .thenReturn(List.of(only));
         log.input("id = {}", ID);
 
-        SpaceResource result = service.markMaintenance(ID);
+        SpaceResource result = service.markMaintenance(ID, TECHNICIAN);
 
         log.output("status = {}", result.getStatus());
         assertEquals(ResourceStatus.MAINTENANCE, result.getStatus());
@@ -269,7 +275,7 @@ public class ResourceServiceTest {
         // Vòng lặp 0 record: không gửi tin nào.
         log.input("id = {}", ID);
 
-        SpaceResource result = service.markMaintenance(ID);
+        SpaceResource result = service.markMaintenance(ID, TECHNICIAN);
 
         log.output("status = {}", result.getStatus());
         assertEquals(ResourceStatus.MAINTENANCE, result.getStatus());
@@ -283,7 +289,7 @@ public class ResourceServiceTest {
         resource.setStatus(ResourceStatus.MAINTENANCE);
         log.input("id = {}", ID);
 
-        SpaceResource result = service.markMaintenance(ID);
+        SpaceResource result = service.markMaintenance(ID, TECHNICIAN);
 
         log.output("status = {}", result.getStatus());
         assertSame(resource, result);

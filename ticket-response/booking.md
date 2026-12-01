@@ -3,9 +3,9 @@
 | Mục | Nội dung |
 |---|---|
 | Loại | Tính năng mới |
-| Liên kết | ticket-request/booking.md Prompt 1, Prompt 2 · UC03, UC05, UC06 · FR-BOOK-02, FR-BOOK-06, FR-BOOK-08, FR-BOOK-09, FR-PROMO-01..03 · BR-01, BR-02, BR-03, BR-12, BR-13 (thay BR-15) · SRS Q8 |
+| Liên kết | ticket-request/booking.md Prompt 1, Prompt 2 · UC03, UC05, UC06 · FR-BOOK-02, FR-BOOK-06, FR-BOOK-08, FR-BOOK-09, FR-PROMO-01..03 · BR-01, BR-02, BR-03, BR-12, BR-13 (thay BR-15) · SRS Q8 · **Prompt 3:** UC03, UC14 · FR-BOOK-01, FR-OPS-02 · SRS Q6 |
 | Người viết | huydao123-tech (code và spec do AI viết) |
-| Ngày | 2026-11-03 (Prompt 1), 2026-11-08 (Prompt 2) |
+| Ngày | 2026-11-03 (Prompt 1), 2026-11-08 (Prompt 2), 2026-11-23 (Prompt 3) |
 
 ---
 
@@ -28,6 +28,12 @@ Câu đã hỏi lại người dùng: voucher và membership chưa có code → 
 
 Phần "xem đơn của tôi" cần biết ai đang gọi → dùng đăng nhập JWT của ticket `authentication.md`.
 
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+Khách bấm "Chọn chỗ giúp tôi" thì hệ thống gán một bàn còn trống, nhiều khách bấm cùng lúc không trùng bàn. Nhân viên tìm đơn theo mã BK….
+
+Đã xử lý: `ticket-request/booking.md` **Prompt 3** (xong). Prompt do AI viết theo yêu cầu "điền cả prompt vào các file ticket request" của người dùng trong chat, trạng thái để `open` cho người dùng tự chuyển. Không hỏi lại câu nào.
+
 ### 1.1. Bug (chỉ điền nếu là sửa lỗi)
 
 Không có — tính năng mới. (Quy tắc hủy cũ BR-15 trong `BookingService.cancel` được thay theo yêu cầu, không phải bug.)
@@ -48,6 +54,10 @@ Không có — tính năng mới. (Quy tắc hủy cũ BR-15 trong `BookingServi
 - Không kích hoạt lại đơn có voucher / membership khi webhook thanh toán về trễ sau lúc hết hạn: đơn chuyển `REFUND_PENDING` (lượt / phút đã trả lại lúc hết hạn).
 - Không cập nhật thông báo hẹn giờ (`notification_job`) khi đổi giờ (UC26 chưa làm).
 - Không tách dòng `RENTAL` theo từng khung giá (cao điểm / thấp điểm): một dòng `RENTAL` = tổng giá các block.
+
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+- Không xếp hạng bàn "tốt nhất"; chọn ngẫu nhiên trong các bàn trống.
 
 ---
 
@@ -84,6 +94,14 @@ GET  /api/me/bookings                  → BookingService.listMine(actor, ...)  
 GET  /api/bookings?customerId=&phone=  → BookingService.search(filter, ...)
 Thanh toán thành công → BookingService.confirm() → markUsed (voucher USED, membership USED)
 Hết hạn / thất bại    → expireHold() / onPaymentFailed() → release (trả lượt voucher, trả phút)
+```
+
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+```
+POST /api/bookings/auto-assign → BookingController.autoAssign → AutoAssignService.hold
+  → AvailabilityService.search (bàn trống) → BookingService.hold (từng bàn, mỗi lần một transaction)
+GET /api/bookings?code= → BookingService.search → specOf
 ```
 
 ### 2.2. File sẽ phải sửa / tạo
@@ -134,12 +152,24 @@ Hết hạn / thất bại    → expireHold() / onPaymentFailed() → release (
 | `src/test/.../BookingExtrasIntegrationTest.java` | Sửa | Bỏ kiểm tra `RESCHEDULE_PRICE_INCREASE` / `DURATION_MISMATCH`; thêm `rescheduleToPricierSlotHoldsNewSlotUntilTopUpPaid` (ngày 16/11) |
 | `README.md` (ngày test), `backend/README.md` (API), `docs/database.md` (cột `pending_*`), `checklist-use-case.md` | Sửa | |
 
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+| File | Sửa hay tạo mới | Sửa cái gì |
+|---|---|---|
+| `business/service/AutoAssignService` | Tạo | Thử lần lượt các bàn trống |
+| `BookingController`, `BookingDtos` (`AutoAssignRequest`, `BookingFilter.code`) | Sửa | API mới, lọc theo mã |
+
 ### 2.3. File KHÔNG được đụng vào
 
 - `ticket-request/*.md`, `ticket-response/AI-response-template.md`.
 - `PricingService` (giữ nguyên cách tính block). `PaymentService`: Prompt 1 không đụng; Prompt 2 phải sửa `initiate` (xem 2.2), đơn HELD vẫn thanh toán theo `getOutstanding()`.
 - `backend/db/data.sql`, `config/DemoDataSeeder.java`: Prompt 2 không cần đổi (cột mới cho phép rỗng; `data.sql` chèn `booking` theo danh sách cột).
 - `docs/SRS.md`: BR-15 vẫn ghi chính sách cũ — người dùng tự cập nhật nếu muốn (xem mục 8).
+
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+- `docs/SRS.md`, `docs/use-cases.md`, `ticket-response/AI-response-template.md`, `docs/lo-trinh-devsecops.md`, `result.md`, `.claude/CLAUDE.md`.
+- Database thật của người dùng (`working-space`).
 
 ### 2.4. Quy ước code phải theo
 
@@ -148,6 +178,12 @@ Hết hạn / thất bại    → expireHold() / onPaymentFailed() → release (
 - `booking_charge.amount` luôn ≥ 0; dòng giảm trừ nhận biết qua `ChargeType.isDeduction()`.
 - Tiền dùng `Money`; mốc 2 giờ đọc từ `booking.change-notice`, không viết số cứng.
 - Thông báo gửi sau khi lưu.
+
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+- Quy tắc nghiệp vụ ở service, controller không dùng repository, service không biết HTTP (người gọi truyền qua `Actor`).
+- Đổi trạng thái đơn qua `BookingService.changeStatus`; khóa dòng vị trí trước khi kiểm tra trùng (BR-01); thời gian `LocalDateTime.now(clock)`; tiền `Money`.
+- Không thêm thư viện backend, không Lombok.
 
 ---
 
@@ -175,6 +211,10 @@ Các bảng `addon`, `booking_addon`, `voucher*`, `membership*`, `refund` đã c
 | `booking` | Thêm index | | | | | `idx_booking_pending_resource`, `idx_booking_pending_expiry` (chỉ dòng có pending) |
 
 Chỗ đang chờ đổi **không** nằm trong `ex_booking_no_overlap` (ràng buộc này chỉ xét `resource_id`, `start_at`, `end_at`): chỉ được bảo vệ ở tầng service bằng khóa dòng `space_resource` (mọi thao tác chiếm chỗ đều khóa vị trí trước khi kiểm tra trùng).
+
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+Không có.
 
 ### 3.2. SQL
 
@@ -216,12 +256,20 @@ CREATE INDEX IF NOT EXISTS idx_booking_pending_expiry ON booking (pending_expire
 
 User `cowork` đã có quyền trên bảng `booking` nên không cần `GRANT` thêm.
 
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+Không có thay đổi riêng cho ticket này. Vẫn phải chạy `backend/db/upgrade-hoan-thien.sql` (tài khoản `postgres`) vì ứng dụng bản mới kiểm tra cấu trúc của mọi bảng lúc khởi động.
+
 ### 3.3. Dữ liệu cũ
 
 - Đơn cũ chỉ có dòng `RENTAL` / `EXTENSION` / `OVERSTAY_SURCHARGE` → tổng tiền không đổi.
 - Đơn cũ có `booking_addon` nhưng **không có dòng `ADDON`** (dữ liệu mẫu cũ của đơn 2, 5) → tiền add-on không nằm trong tổng. `data.sql` mới đã bổ sung; database đang có dữ liệu mẫu cũ thì chạy lại `data.sql`.
 - Voucher / gói đã có `used_count`, `remaining_minutes` cũ → giữ nguyên.
 - Prompt 2: mọi đơn đang có nhận `pending_* = NULL` (không có yêu cầu đổi chỗ) → hành vi như cũ. Không cần cập nhật dữ liệu.
+
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+Không có.
 
 ### 3.4. Entity / DTO cần cập nhật
 
@@ -237,6 +285,10 @@ User `cowork` đã có quyền trên bảng `booking` nên không cần `GRANT` 
 | `RescheduleResponse` (Prompt 2) | `paymentRequired`, `amountDue` | `boolean`, `long` |
 | `BookingResponse` (Prompt 2) | `pendingChange` | `PendingChangeResponse` (null nếu không có) |
 | `BookingService.RescheduleResult` (Prompt 2) | `amountDue`, `paymentRequired()` | `Money`, `boolean` |
+
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+Không có.
 
 ---
 
@@ -373,6 +425,18 @@ Ngoài đơn `HELD`, nhận thêm đơn `CONFIRMED` có `pendingChange`: số ti
 
 `200` `[ { "id": 1, "branchId": 1, "code": "MIC", "name": "Micro không dây", "stock": 4, "pricePerBlock": 15000, "status": "ACTIVE" } ]`
 
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+#### `POST /api/bookings/auto-assign` — công khai
+
+Như `POST /api/bookings` nhưng thay `resourceId` bằng `branchId`, `type`.
+
+**Lỗi**: như giữ chỗ, thêm `409 NO_RESOURCE_AVAILABLE` (hết bàn).
+
+#### `GET /api/bookings?code=` — LT, QL, AD
+
+Thêm tham số `code` (không phân biệt hoa thường).
+
 ---
 
 ## 5. Logic Flow — các bước xử lý
@@ -418,6 +482,13 @@ Ngoài đơn `HELD`, nhận thêm đơn `CONFIRMED` có `pendingChange`: số ti
 
 **Danh sách**: `Specification` ghép các điều kiện có giá trị (customerId, SĐT, trạng thái, from, to) — không dùng `(:param is null or ...)`; phân trang, sắp `start_at desc, id desc`.
 
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+1. Tìm bàn trống theo đúng quy tắc tra cứu, xáo ngẫu nhiên.
+2. Với từng bàn gọi `BookingService.hold` (transaction riêng, khóa dòng vị trí).
+3. Bàn vừa bị lấy (`SLOT_UNAVAILABLE`, `RESOURCE_NOT_BOOKABLE`, `RESOURCE_UNDER_MAINTENANCE`) → thử bàn kế. Lỗi khác (voucher, liên hệ) → trả lỗi luôn.
+4. Hết bàn → `NO_RESOURCE_AVAILABLE`.
+
 ### 5.1. Quy tắc nghiệp vụ / công thức
 
 | Quy tắc | Công thức | Ví dụ |
@@ -436,6 +507,12 @@ Ngoài đơn `HELD`, nhận thêm đơn `CONFIRMED` có `pendingChange`: số ti
 | Add-on khi đổi thời lượng | `đơn giá lúc đặt × số block mới × số lượng` | Màn hình 10.000, 2 cái: 2 giờ (4 block) 80.000 → 4 giờ (8 block) 160.000 |
 | Membership khi đổi thời lượng | phút = `min(phút đã trừ, thời lượng mới)`; ngắn hơn → trả phần dư cho gói; dài hơn → không trừ thêm | Đã trừ 120 phút, đổi còn 60 phút → trả 60 phút cho gói |
 
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+| Quy tắc | Công thức | Ví dụ |
+|---|---|---|
+| Không trùng | Khóa `FOR UPDATE` từng vị trí + `ex_booking_no_overlap` | 6 khách, 6 bàn → 6 bàn khác nhau |
+
 ### 5.2. Transaction và đồng thời
 
 - Cả `hold` / `cancel` / `reschedule` là một transaction: lỗi ở bất kỳ bước nào (voucher hết lượt, add-on hết) → rollback toàn bộ, không giữ lượt / phút / add-on.
@@ -446,6 +523,10 @@ Ngoài đơn `HELD`, nhận thêm đơn `CONFIRMED` có `pendingChange`: số ti
 - Prompt 2: hai người cùng lấy chỗ mới (một người đặt mới, một người đổi chỗ sang): cả `hold` và `reschedule` đều khóa dòng vị trí trước khi kiểm tra trùng, và `existsOccupying` kiểm cả chỗ đang chờ đổi → người sau nhận `409 SLOT_UNAVAILABLE`. Chỗ đang chờ đổi không có lớp bảo vệ cuối ở database (không nằm trong `ex_booking_no_overlap`).
 - Prompt 2: tiền bù về đúng lúc job hủy yêu cầu: cả hai cùng sửa dòng `booking` → khóa lạc quan, một bên `409 CONCURRENT_UPDATE` / job bỏ qua; nếu job chạy trước thì webhook thấy đơn không còn pending → hoàn số tiền đó (`UNEXPECTED_PAYMENT`).
 - Prompt 2: `PaymentService.initiate` chuyển giao dịch cũ sang `UNCONFIRMED` bằng `saveAndFlush` trước khi tạo giao dịch mới, vì chỉ mục `ux_payment_open_per_booking` chỉ cho một giao dịch đang mở mỗi đơn (Hibernate chạy INSERT trước UPDATE nếu không flush).
+
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+Không mở transaction bao ngoài: một lần thử hỏng không làm hỏng lần sau.
 
 ---
 
@@ -498,6 +579,16 @@ Ngoài đơn `HELD`, nhận thêm đơn `CONFIRMED` có `pendingChange`: số ti
 | E42 | Gọi `/payments` cho đơn CONFIRMED không có yêu cầu đổi | `409 BOOKING_NOT_PAYABLE` | — |
 | E43 | Database thật chưa chạy SQL 3.2 Prompt 2 | App dừng lúc khởi động (`Schema-validation`) | Phải chạy SQL — không có test tự động |
 
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+| # | Tình huống | Kết quả mong đợi | Dữ liệu sau đó |
+|---|---|---|---|
+| P3-E1 | 6 khách cùng bấm, 6 bàn trống | Cả 6 thành công, 6 bàn khác nhau | 6 đơn HELD |
+| P3-E2 | Khách thứ 7 | `409 NO_RESOURCE_AVAILABLE` | Không đổi |
+| P3-E3 | Tìm mã viết thường | Ra đúng 1 đơn | Không đổi |
+
+Lỗi giữa chừng: Spring `@Transactional` rollback toàn bộ, trả `500` (không có code riêng để test).
+
 ---
 
 ## 7. Tiêu chí hoàn thành (Acceptance Criteria)
@@ -507,6 +598,15 @@ Ngoài đơn `HELD`, nhận thêm đơn `CONFIRMED` có `pendingChange`: số ti
 - [x] SQL ở 3.2 chạy lại được nhiều lần (`DROP ... IF EXISTS`, `IF NOT EXISTS`). **Chưa chạy trên PostgreSQL thật** — test chạy H2 (`ddl-auto: create-drop` dựng bảng từ entity).
 - [x] File sửa ngoài danh sách Prompt 1: `PaymentService.java` (đã ghi lý do ở 2.2).
 - [x] Đúng quy ước ở mục 2.4 (khóa vị trí trước khi kiểm tra trùng, đổi trạng thái qua `changeStatus`, gửi tin sau khi lưu).
+
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+- [x] Edge case ở mục 6 có test ở mục 7.1 (dòng nào chỉ thử tay hoặc chưa thử thì ghi rõ).
+- [x] `mvn clean test`: `Tests run: 721, Failures: 0, Errors: 0, Skipped: 0` (H2). Chạy thêm toàn bộ integration test trên PostgreSQL 18 thật (cụm tạm, `schema.sql` mới, `ddl-auto: validate`, user `cowork`): `Tests run: 61, Failures: 0, Errors: 0`.
+- [x] Chạy lại SQL ở mục 3.2 hai lần không lỗi.
+- [x] Không sửa hành vi ngoài danh sách ở mục 2.2 (thêm: sắp lại thứ tự import ở một số file Java, cập nhật test cũ theo chữ ký hàm mới) và các tài liệu `README.md`, `backend/README.md`, `docs/database.md`, `backend/db/*`.
+- [x] Đúng quy ước ở mục 2.4.
+- [x] Đã cập nhật `checklist-use-case.md`.
 
 ### 7.1. Test cần viết
 
@@ -562,6 +662,13 @@ Tên unit test theo `.claude/rules/unit-test.md` (`test_<hàm>_<tình huống>_<
 | `BookingExtrasIntegrationTest.rescheduleToPricierSlotHoldsNewSlotUntilTopUpPaid` (Prompt 2, ngày 16/11, FD-02 → FD-03) | Integration | E21, E30, E34, E35, E36, E38 qua API |
 | — | — | E26 (đồng thời add-on / voucher), E27 (DB lỗi), E28 (cổng hoàn tiền), E29 (dữ liệu cũ), E43 (database chưa chạy SQL): không có test tự động |
 
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+| Test | Loại | Kiểm tra edge case |
+|---|---|---|
+| `FrontDeskIntegrationTest.simultaneousAutoAssignGivesEveryGuestADifferentDesk` | Integration (đa luồng) | P3-E1, P3-E2 |
+| `FrontDeskIntegrationTest.walkInIsPaidInCashAndCheckedInAtOnce` | Integration | P3-E3 |
+
 ### 7.2. Kiểm tra tay
 
 ```bash
@@ -587,6 +694,14 @@ curl localhost:8080/api/bookings/<id> -H "Authorization: Bearer <token>"
 
 Kết quả mong đợi: sau bước 1 đơn vẫn ở chỗ cũ, có `pendingChange`; sau khi thanh toán, đơn ở FD-03 10:00–13:00, `pendingChange = null`, `paidAmount = totalAmount`.
 
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+```bash
+curl -X POST localhost:8080/api/bookings/auto-assign -H "Content-Type: application/json" -d '{"branchId":1,"type":"HOT_DESK","startAt":"2026-12-01T09:00:00","endAt":"2026-12-01T11:00:00","partySize":1,"contact":{"fullName":"A","phone":"0912345678"}}'
+```
+
+Tài khoản mẫu: mật khẩu `Cowork@123`.
+
 ---
 
 ## 8. Sau khi AI làm xong — tự đánh giá spec
@@ -600,6 +715,16 @@ Kết quả mong đợi: sau bước 1 đơn vẫn ở chỗ cũ, có `pendingCh
 | Prompt 2 — chạy đúng ngay lần đầu? | Có (main code); test cũ của đổi giờ phải sửa vì hành vi đổi (`RESCHEDULE_PRICE_INCREASE`, `RESCHEDULE_DURATION_MISMATCH` không còn) |
 | Prompt 2 — spec bị hở | (1) "Khung đắt hơn thì phải bù thêm tiền" không nói bù lúc nào → đã hỏi, chọn giữ chỗ mới chờ trả (cần thêm 5 cột `booking`). (2) "Chỉ cho đổi khi thời gian đến lúc check-in ≥ 2 tiếng" → AI hiểu là giờ bắt đầu **hiện tại** của đơn; giờ bắt đầu mới chỉ cần hợp lệ như lúc đặt (không quá khứ). (3) AI tự quyết: thời gian giữ chỗ mới = `booking.hold-duration` (10 phút, như BR-02); chỉ một yêu cầu đổi chờ thanh toán mỗi lúc (`RESCHEDULE_PAYMENT_PENDING`); add-on giữ đơn giá lúc đặt, tính theo số block mới, không cho đổi sang chi nhánh khác nếu có add-on; voucher / gói phải áp được cho loại chỗ mới; thời lượng dài hơn không trừ thêm phút gói; tiền về sai số / về muộn thì hoàn lại (`UNEXPECTED_PAYMENT`) thay vì báo lỗi webhook; lúc tiền về hệ thống tính lại giá (không lưu giá lúc tạo yêu cầu). (4) **Chưa kiểm chứng trên PostgreSQL**: SQL 3.2 Prompt 2, partial index `ux_payment_open_per_booking` cùng `saveAndFlush` chỉ chạy trên H2 (H2 không có index này). (5) Chỗ đang chờ đổi không được `ex_booking_no_overlap` bảo vệ — chỉ dựa vào khóa dòng vị trí. (6) SRS / use case cần cập nhật: UC06 / FR-BOOK-09 nên ghi luồng "đổi chỗ đắt hơn → giữ chỗ mới chờ trả phần chênh"; BR-15 vẫn chưa cập nhật từ Prompt 1 |
 | Lần sau cần bổ sung gì vào template? | Mục "Quy tắc nghiệp vụ thay đổi so với SRS" để nhắc cập nhật SRS; mục "Câu hỏi đã hỏi lại người dùng" |
+
+**Prompt 3 — Tự gán Hot Desk, tìm đơn theo mã**
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Code chạy đúng ngay lần đầu? | Không hoàn toàn: có lỗi biên dịch và test lệch chữ ký khi sửa hàng loạt, đã sửa trước khi báo xong. |
+| Phải chat lại mấy lần để sửa? | 0. |
+| AI làm sai ở đâu? | Không còn lỗi đã biết. |
+| Spec bị hở ở mục nào (thiếu edge case, mơ hồ, thiếu tên file...)? | AI tự quyết: cho tự gán với mọi loại chỗ (giao diện chỉ hiện cho Hot Desk); thử lại ở tầng service thay vì `SKIP LOCKED`. |
+| Lần sau cần bổ sung gì vào template? | Không có. |
 
 ---
 

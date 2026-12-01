@@ -186,43 +186,43 @@ public class BookingWindowPolicyTest {
     // Viewpoint: VP3
     @Test
     public void test_validate_OneMinuteBeforeOpening_011() {
-        // Bắt đầu 06:59.
+        // Bắt đầu 06:59: không còn giới hạn giờ mở cửa → hợp lệ.
         LocalDateTime start = NOW.plusDays(1).withHour(6).withMinute(59);
         LocalDateTime end = NOW.plusDays(1).withHour(9);
         log.input("startAt = {}, endAt = {}, branch = {}", start, end, branch.getCode());
 
-        DomainException thrown = assertThrows(DomainException.class, () -> policy.validate(start, end, branch));
+        TimeRange range = policy.validate(start, end, branch);
 
-        log.output("code = {}", thrown.code());
-        assertEquals("OUTSIDE_OPENING_HOURS", thrown.code());
+        log.output("range = {}", range);
+        assertEquals(new TimeRange(start, end), range);
     }
 
     // Viewpoint: VP3
     @Test
     public void test_validate_OneMinuteAfterClosing_012() {
-        // Kết thúc 22:01.
+        // Kết thúc 22:01: không còn giới hạn giờ mở cửa → hợp lệ.
         LocalDateTime start = NOW.withHour(20);
         LocalDateTime end = NOW.withHour(22).withMinute(1);
         log.input("startAt = {}, endAt = {}, branch = {}", start, end, branch.getCode());
 
-        DomainException thrown = assertThrows(DomainException.class, () -> policy.validate(start, end, branch));
+        TimeRange range = policy.validate(start, end, branch);
 
-        log.output("code = {}", thrown.code());
-        assertEquals("OUTSIDE_OPENING_HOURS", thrown.code());
+        log.output("range = {}", range);
+        assertEquals(new TimeRange(start, end), range);
     }
 
     // Viewpoint: VP3
     @Test
     public void test_validate_SpansTwoDays_013() {
-        // Vắt qua hai ngày.
+        // Vắt qua hai ngày → hợp lệ.
         LocalDateTime start = NOW.withHour(21);
         LocalDateTime end = NOW.plusDays(1).withHour(8);
         log.input("startAt = {}, endAt = {}, branch = {}", start, end, branch.getCode());
 
-        DomainException thrown = assertThrows(DomainException.class, () -> policy.validate(start, end, branch));
+        TimeRange range = policy.validate(start, end, branch);
 
-        log.output("code = {}", thrown.code());
-        assertEquals("OUTSIDE_OPENING_HOURS", thrown.code());
+        log.output("range = {}", range);
+        assertEquals(new TimeRange(start, end), range);
     }
 
     // Viewpoint: VP7

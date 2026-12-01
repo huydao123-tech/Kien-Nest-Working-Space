@@ -3,12 +3,14 @@ package com.cowork.dataaccess.repository;
 import com.cowork.dataaccess.entity.Booking;
 import com.cowork.dataaccess.enums.BookingStatus;
 import com.cowork.dataaccess.valueobject.TimeRange;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -23,7 +25,29 @@ import java.util.Optional;
  */
 public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpecificationExecutor<Booking> {
 
+    /** Nạp kèm khách, vị trí, khu vực, chi nhánh: hầu hết nơi dùng đều cần (kiểm quyền chi nhánh, trả response). */
+    @Override
+    @EntityGraph(attributePaths = {"customer", "resource", "resource.zone", "resource.zone.branch"}, type = EntityGraph.EntityGraphType.LOAD)
+    Optional<Booking> findById(Long id);
+
+    @EntityGraph(attributePaths = {"customer", "resource", "resource.zone", "resource.zone.branch"}, type = EntityGraph.EntityGraphType.LOAD)
     Optional<Booking> findByQrToken(String qrToken);
+
+    @EntityGraph(attributePaths = {"customer", "resource", "resource.zone", "resource.zone.branch"}, type = EntityGraph.EntityGraphType.LOAD)
+    Optional<Booking> findByCode(String code);
+
+    /** Đọc và khóa ghi đơn (SELECT ... FOR UPDATE): gọi món cùng lúc không cùng lấy cốc nước miễn phí, không ghi trùng số dòng tiền. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from Booking b where b.id = :id")
+    Optional<Booking> findByIdForUpdate(@Param("id") Long id);
+
+    /** BR-17: vị trí có khách khác đang ngồi (đã check-in, chưa check-out) hay không, bất kể khung giờ đặt. */
+    @Query("""
+            select count(b) > 0 from Booking b
+            where b.resource.id = :resourceId and b.id <> :excludeId
+              and b.status in (com.cowork.dataaccess.enums.BookingStatus.CHECKED_IN, com.cowork.dataaccess.enums.BookingStatus.OVERSTAY)
+            """)
+    boolean existsSeated(@Param("resourceId") Long resourceId, @Param("excludeId") Long excludeId);
 
     /**
      * Danh sách đơn có phân trang; nạp kèm khách và vị trí để hiển thị tên, mã mà không phát sinh thêm câu SELECT.
@@ -32,6 +56,30 @@ public interface BookingRepository extends JpaRepository<Booking, Long>, JpaSpec
     @Override
     @EntityGraph(attributePaths = {"customer", "resource"}, type = EntityGraph.EntityGraphType.LOAD)
     Page<Booking> findAll(Specification<Booking> spec, Pageable pageable);
+
+    /**
+     * FR-OPS-03: đơn đang liên quan tới chi nhánh lúc này: đang ngồi, chờ thu tiền, đang giữ chỗ, hoặc đã thanh toán và bắt đầu
+     * trước {@code startBefore}.
+     */
+    @Query("""
+            select b from Booking b join fetch b.customer join fetch b.resource r join r.zone z
+            where z.branch.id = :branchId
+              and (b.status in (com.cowork.dataaccess.enums.BookingStatus.CHECKED_IN,
+                                com.cowork.dataaccess.enums.BookingStatus.OVERSTAY,
+                                com.cowork.dataaccess.enums.BookingStatus.CHECKED_OUT)
+                   or (b.status in (com.cowork.dataaccess.enums.BookingStatus.HELD,
+                                    com.cowork.dataaccess.enums.BookingStatus.CONFIRMED)
+                       and b.period.startAt < :startBefore))
+            """)
+    List<Booking> findLive(@Param("branchId") Long branchId, @Param("startBefore") LocalDateTime startBefore);
+
+    /** Báo cáo (UC22): đơn của chi nhánh có giờ bắt đầu trong [from, to). */
+    @Query("""
+            select b from Booking b join fetch b.resource r join r.zone z
+            where z.branch.id = :branchId and b.period.startAt >= :from and b.period.startAt < :to
+            """)
+    List<Booking> findStartingBetween(@Param("branchId") Long branchId, @Param("from") LocalDateTime from,
+                                      @Param("to") LocalDateTime to);
 
     /** BR-01: có đơn nào (khác {@code excludeBookingId}) đang chiếm vị trí trong khoảng {@code range} không. */
     default boolean existsOccupying(Long resourceId, TimeRange range, Long excludeBookingId) {

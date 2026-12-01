@@ -18,6 +18,7 @@ import com.cowork.dataaccess.repository.PriceRuleRepository;
 import com.cowork.dataaccess.repository.ResourceTypeRepository;
 import com.cowork.dataaccess.repository.SpaceResourceRepository;
 import com.cowork.dataaccess.repository.ZoneRepository;
+import com.cowork.dto.Actor;
 import com.cowork.dto.CatalogDtos.AmenityDetail;
 import com.cowork.dto.CatalogDtos.AmenityQuantity;
 import com.cowork.dto.CatalogDtos.AmenityRequest;
@@ -35,6 +36,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -50,23 +52,28 @@ import java.util.Map;
 @Transactional
 public class CatalogService {
 
+    /** Giá trị mặc định của cột effective_from: áp dụng từ trước tới nay. */
+    private static final LocalDate ALWAYS = LocalDate.of(2000, 1, 1);
+
     private final BranchRepository branches;
     private final ZoneRepository zones;
     private final ResourceTypeRepository resourceTypes;
     private final SpaceResourceRepository resources;
     private final AmenityRepository amenities;
     private final PriceRuleRepository priceRules;
+    private final AuditService audit;
     private final Clock clock;
 
     public CatalogService(BranchRepository branches, ZoneRepository zones, ResourceTypeRepository resourceTypes,
                           SpaceResourceRepository resources, AmenityRepository amenities, PriceRuleRepository priceRules,
-                          Clock clock) {
+                          AuditService audit, Clock clock) {
         this.branches = branches;
         this.zones = zones;
         this.resourceTypes = resourceTypes;
         this.resources = resources;
         this.amenities = amenities;
         this.priceRules = priceRules;
+        this.audit = audit;
         this.clock = clock;
     }
 
@@ -336,38 +343,76 @@ public class CatalogService {
         return PriceRuleDetail.from(priceRule(id));
     }
 
-    public PriceRuleDetail createPriceRule(PriceRuleRequest request) {
+    public PriceRuleDetail createPriceRule(PriceRuleRequest request, Actor actor) {
         requireNoOverlap(request, null);
         PriceRule rule = new PriceRule(resourceTypeByCode(request.type()), request.dayType(), request.startMinute(),
                 request.endMinute(), request.pricePerBlock(), request.label().trim());
-        return PriceRuleDetail.from(priceRules.save(rule));
+        applyEffectiveDates(rule, request);
+        PriceRule saved = priceRules.save(rule);
+        recordPriceChange(actor, saved.getId(), null, describe(saved));
+        return PriceRuleDetail.from(saved);
     }
 
-    public PriceRuleDetail updatePriceRule(Long id, PriceRuleRequest request) {
+    public PriceRuleDetail updatePriceRule(Long id, PriceRuleRequest request, Actor actor) {
         PriceRule rule = priceRule(id);
         requireNoOverlap(request, id);
+        Map<String, Object> before = describe(rule);
         rule.setResourceType(resourceTypeByCode(request.type()));
         rule.setDayType(request.dayType());
         rule.setStartMinute(request.startMinute());
         rule.setEndMinute(request.endMinute());
         rule.setPricePerBlock(request.pricePerBlock());
         rule.setLabel(request.label().trim());
-        return PriceRuleDetail.from(priceRules.save(rule));
+        applyEffectiveDates(rule, request);
+        PriceRule saved = priceRules.save(rule);
+        recordPriceChange(actor, id, before, describe(saved));
+        return PriceRuleDetail.from(saved);
     }
 
-    public void deletePriceRule(Long id) {
-        priceRules.delete(priceRule(id));
+    public void deletePriceRule(Long id, Actor actor) {
+        PriceRule rule = priceRule(id);
+        recordPriceChange(actor, id, describe(rule), null);
+        priceRules.delete(rule);
         priceRules.flush();
     }
 
-    /** Cùng loại chỗ, cùng loại ngày thì các khung giá không được chồng nhau (giống ex_price_rule_no_overlap). */
+    /** NFR-10: mọi thay đổi bảng giá đều ghi nhật ký. */
+    private void recordPriceChange(Actor actor, Long id, Map<String, Object> before, Map<String, Object> after) {
+        audit.record(actor, "PRICE_RULE_CHANGED", "price_rule", id, before, after, null);
+    }
+
+    private static Map<String, Object> describe(PriceRule rule) {
+        return Map.of("type", rule.getResourceType().getCode().name(), "dayType", rule.getDayType().name(),
+                "startMinute", rule.getStartMinute(), "endMinute", rule.getEndMinute(), "pricePerBlock", rule.getPricePerBlock());
+    }
+
+    private static LocalDate effectiveFrom(PriceRuleRequest request) {
+        return request.effectiveFrom() == null ? ALWAYS : request.effectiveFrom();
+    }
+
+    private static void applyEffectiveDates(PriceRule rule, PriceRuleRequest request) {
+        rule.setEffectiveFrom(effectiveFrom(request));
+        rule.setEffectiveTo(request.effectiveTo());
+    }
+
+    private static boolean datesOverlap(PriceRule rule, PriceRuleRequest request) {
+        boolean ruleEndsBefore = rule.getEffectiveTo() != null && rule.getEffectiveTo().isBefore(effectiveFrom(request));
+        boolean requestEndsBefore = request.effectiveTo() != null && request.effectiveTo().isBefore(rule.getEffectiveFrom());
+        return !ruleEndsBefore && !requestEndsBefore;
+    }
+
+    /** Cùng loại chỗ, cùng loại ngày, ngày hiệu lực giao nhau thì các khung giá không được chồng nhau (giống ex_price_rule_no_overlap). */
     private void requireNoOverlap(PriceRuleRequest request, Long excludeId) {
         if (request.startMinute() >= request.endMinute()) {
             throw new DomainException("INVALID_TIME_RANGE", "Phút kết thúc phải lớn hơn phút bắt đầu");
         }
+        if (request.effectiveTo() != null && request.effectiveTo().isBefore(effectiveFrom(request))) {
+            throw new DomainException("INVALID_TIME_RANGE", "Ngày hết hiệu lực phải từ ngày bắt đầu trở đi");
+        }
         boolean overlap = priceRules.findByResourceTypeCode(request.type()).stream()
                 .filter(r -> !r.getId().equals(excludeId))
                 .filter(r -> r.getDayType() == request.dayType())
+                .filter(r -> datesOverlap(r, request))
                 .anyMatch(r -> r.getStartMinute() < request.endMinute() && request.startMinute() < r.getEndMinute());
         if (overlap) {
             throw new ConflictException("PRICE_RULE_OVERLAP", "Khung giờ giá bị chồng với một mức giá đã có");

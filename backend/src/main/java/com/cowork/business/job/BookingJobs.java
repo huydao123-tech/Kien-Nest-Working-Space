@@ -5,7 +5,8 @@ import com.cowork.business.service.BookingService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -57,8 +58,8 @@ class BookingJobs {
     private static void runSafely(Long bookingId, Consumer<Long> action) {
         try {
             action.accept(bookingId);
-        } catch (OptimisticLockingFailureException | DomainException e) {
-            // Đơn vừa được thao tác khác cập nhật (ví dụ webhook thanh toán) — lượt quét sau sẽ xét lại.
+        } catch (ConcurrencyFailureException | DataIntegrityViolationException | DomainException e) {
+            // Đơn vừa được thao tác khác cập nhật (webhook thanh toán, job của server khác) — lượt quét sau sẽ xét lại.
             log.debug("Bỏ qua đơn {}: {}", bookingId, e.getMessage());
         }
     }

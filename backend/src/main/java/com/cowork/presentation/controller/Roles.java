@@ -20,8 +20,12 @@ final class Roles {
     /** Đổi trạng thái bảo trì của vị trí: kỹ thuật và cấp quản lý. */
     static final String MAINTENANCE = "hasAnyRole('ADMIN','MANAGER','TECHNICIAN')";
     static final String CUSTOMER = "hasRole('CUSTOMER')";
-    /** Khách (chỉ đơn của mình — service kiểm tra) hoặc nhân viên quầy (mọi đơn). */
-    static final String FRONT_DESK_OR_CUSTOMER = "hasAnyRole('ADMIN','MANAGER','RECEPTIONIST','CUSTOMER')";
+    /** Khách (chỉ đơn của mình — service kiểm tra), khách vãng lai đã tra cứu đơn, hoặc nhân viên quầy. */
+    static final String FRONT_DESK_OR_CUSTOMER = "hasAnyRole('ADMIN','MANAGER','RECEPTIONIST','CUSTOMER','GUEST_BOOKING')";
+    /** Khách có tài khoản, hoặc khách vãng lai đã tra cứu đúng một đơn. */
+    static final String CUSTOMER_OR_GUEST = "hasAnyRole('CUSTOMER','GUEST_BOOKING')";
+    /** Mọi nhân viên và khách (service kiểm tra quyền trên từng dữ liệu). */
+    static final String ANYONE_SIGNED_IN = "hasAnyRole('ADMIN','MANAGER','RECEPTIONIST','TECHNICIAN','CUSTOMER','GUEST_BOOKING')";
 
     private Roles() {
     }
@@ -31,10 +35,14 @@ final class Roles {
         if (jwt == null) {
             return Actor.GUEST;
         }
+        if (Actor.Type.GUEST.name().equals(jwt.getClaimAsString("type"))) {
+            return Actor.guestOf(((Number) jwt.getClaim("bookingId")).longValue());
+        }
         Long id = ((Number) jwt.getClaim("uid")).longValue();
         if (Actor.Type.STAFF.name().equals(jwt.getClaimAsString("type"))) {
             List<String> roles = jwt.getClaimAsStringList("roles");
-            return Actor.staff(id, StaffRole.valueOf(roles.get(0)));
+            Number branchId = jwt.getClaim("branchId");
+            return Actor.staff(id, StaffRole.valueOf(roles.get(0)), branchId == null ? null : branchId.longValue());
         }
         return Actor.customer(id);
     }

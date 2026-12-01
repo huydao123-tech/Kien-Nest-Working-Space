@@ -1,5 +1,6 @@
 package com.cowork.dataaccess.entity;
 
+import com.cowork.dataaccess.enums.CompensationStatus;
 import com.cowork.dataaccess.enums.CompensationType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -54,6 +55,16 @@ public class Compensation {
 
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private CompensationStatus status = CompensationStatus.APPROVED;
+
+    @Column(name = "reason", length = 500)
+    private String reason;
+
+    @Column(name = "decided_at")
+    private LocalDateTime decidedAt;
 
     public Compensation() {
     }
@@ -140,6 +151,30 @@ public class Compensation {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public CompensationStatus getStatus() {
+        return status;
+    }
+
+    public void setStatus(CompensationStatus status) {
+        this.status = status;
+    }
+
+    public String getReason() {
+        return reason;
+    }
+
+    public void setReason(String reason) {
+        this.reason = reason;
+    }
+
+    public LocalDateTime getDecidedAt() {
+        return decidedAt;
+    }
+
+    public void setDecidedAt(LocalDateTime decidedAt) {
+        this.decidedAt = decidedAt;
     }
 }
 

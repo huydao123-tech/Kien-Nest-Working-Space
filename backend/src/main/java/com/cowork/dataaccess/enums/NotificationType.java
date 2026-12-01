@@ -6,8 +6,14 @@ public enum NotificationType {
     END_WARNING,
     BOOKING_RELEASED,
     BOOKING_CANCELLED,
+    BOOKING_CHANGED,
     REFUND,
     RESOURCE_MAINTENANCE,
-    COMPENSATION
+    COMPENSATION,
+    SERVICE_ORDER,
+    TICKET,
+    MEMBERSHIP,
+    /** Cảnh báo nội bộ cho nhân viên. */
+    STAFF_ALERT
 }
 

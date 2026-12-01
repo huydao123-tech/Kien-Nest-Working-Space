@@ -2,13 +2,13 @@
 
 Backend cho hệ thống đặt chỗ Co-Working Space theo giờ. Đặc tả: [SRS](../docs/SRS.md) · [Use Case](../docs/use-cases.md) · [Sơ đồ](../docs/diagrams.md).
 
-> Bản này cài đặt **khoảng 30% phạm vi**: phần lõi đặt chỗ – thanh toán – sử dụng. Danh sách phần chưa làm ở cuối file.
+> Bản này đã có đủ chức năng của SRS (73/76 yêu cầu xong, 3 yêu cầu làm một phần). Tiến độ: [checklist-use-case.md](../checklist-use-case.md). Giao diện: [../frontend](../frontend).
 
 ## Chạy
 
 Yêu cầu: JDK 21, Maven 3.9+, PostgreSQL 16+ với pgAdmin 4.
 
-Trước khi chạy: tạo database `working-space` trong pgAdmin, rồi chạy [db/schema.sql](db/schema.sql) trong Query Tool bằng tài khoản `postgres` — file tạo 36 bảng, user `cowork` và cấp quyền. Hướng dẫn: [README gốc mục 4.2](../README.md#42-tạo-database-và-bảng-trong-pgadmin-4). Thiết kế: [docs/database.md](../docs/database.md).
+Trước khi chạy: tạo database `working-space` trong pgAdmin, rồi chạy [db/schema.sql](db/schema.sql) trong Query Tool bằng tài khoản `postgres` — file tạo 40 bảng, user `cowork` và cấp quyền. Hướng dẫn: [README gốc mục 4.2](../README.md#42-tạo-database-và-bảng-trong-pgadmin-4). Thiết kế: [docs/database.md](../docs/database.md). Database đang có dữ liệu từ bản 36 bảng thì chạy [db/upgrade-hoan-thien.sql](db/upgrade-hoan-thien.sql) (không xóa dữ liệu) thay cho `schema.sql`.
 
 ```bash
 mvn spring-boot:run
@@ -34,16 +34,19 @@ com.cowork
 │   └── controller    REST controller, xử lý webhook, ApiExceptionHandler
 ├── business
 │   ├── service       Nghiệp vụ + transaction: BookingService, PaymentService, PricingService, CustomerService, ResourceService, AvailabilityService, NotificationService,
-│   │                 AuthService, OtpService, TokenService, StaffService, CatalogService, AddonService, VoucherService, MembershipService, MenuService, RefundService
-│   ├── job           BookingJobs: hết hạn giữ chỗ, đánh dấu quá giờ, no-show, cảnh báo sắp hết giờ
+│   │                 AuthService, OtpService, TokenService, StaffService, CatalogService, AddonService, VoucherService, MembershipService, MenuService, RefundService,
+│   │                 NotificationDispatchService (outbox), CounterPaymentService, RefundProcessingService, InvoiceService, RelocationService (đổi chỗ), FrontDeskService (walk-in),
+│   │                 AutoAssignService, AccessService (cửa, Wi-Fi), ServiceOrderService, TicketService, CompensationService, AuditService, OpsService, OpsStreamService,
+│   │                 MaintenanceService, HolidayService, SettingService, ReportService
+│   ├── job           BookingJobs: hết hạn giữ chỗ, quá giờ, no-show, cảnh báo sắp hết giờ; IntegrationJobs: gửi thông báo, đối soát, hoàn tiền, đẩy màn hình vận hành, nạp tham số
 │   └── exception     DomainException, ConflictException, NotFoundException
 ├── dataaccess
 │   ├── repository    Mỗi bảng 1 interface extends JpaRepository
-│   ├── entity        36 entity JPA, mỗi bảng 1 class trùng tên bảng (Booking, SpaceResource, BookingCharge, OtpCode...)
+│   ├── entity        40 entity JPA, mỗi bảng 1 class trùng tên bảng (Booking, SpaceResource, BookingCharge, OtpCode...)
 │   ├── enums         Enum trạng thái / loại (BookingStatus, ResourceTypeCode...)
 │   ├── valueobject   Kiểu giá trị (Money, TimeRange, ContactInfo)
-│   └── integration   Hệ thống ngoài: PaymentGateway (sandbox), NotificationSender (log), WebhookSignature
-├── dto               (dùng chung) BookingDtos, AuthDtos, CatalogDtos, CommerceDtos, PeopleDtos, RefundDtos, Actor, PriceQuote
+│   └── integration   Hệ thống ngoài: PaymentGateway (sandbox), NotificationSender (log), AccessGateway (log), FileStorage, WebhookSignature
+├── dto               (dùng chung) BookingDtos, AuthDtos, CatalogDtos, CommerceDtos, PeopleDtos, RefundDtos, PaymentDtos, ServiceDtos, OpsDtos, ReportDtos, AdminDtos, Actor, PriceQuote
 └── config            Properties, Clock, SecurityConfig (JWT + RBAC), dữ liệu mẫu
 ```
 
@@ -78,6 +81,13 @@ Chiều phụ thuộc: `presentation → business → dataaccess`. `business` kh
 | BR-05, FR-NOTI-03 cảnh báo sắp hết giờ trước 10 / 15 / 30 phút (theo `customer.notify_before_minutes`), mỗi mốc một lần (`notification_job`) | `NotificationService.endWarning`, `BookingService.warnEndingSoon`, `BookingJobs.warnEndingSoon` |
 | FR-SYS-02 quá giờ → OVERSTAY, báo lễ tân chi nhánh | `BookingService.flagOverstay`, `NotificationService.overstay` |
 | FR-OPS-07 vị trí bảo trì → nhắn khách các đơn CONFIRMED chưa kết thúc | `ResourceService.markMaintenance` |
+| FR-NOTI outbox: tin ghi cùng transaction, job gửi, thử lại, kênh dự phòng | `NotificationService`, `NotificationDispatchService` (`FOR UPDATE SKIP LOCKED`) |
+| Gọi cổng ngoài transaction, đối soát, hoàn tiền (BR-11) | `PaymentService`, `RefundProcessingService`, `RelocationService.relocate` |
+| BR-08 đổi chỗ, khóa 2 vị trí theo id tăng dần | `RelocationService.swap` |
+| BR-10 cốc nước miễn phí | `ServiceOrderService` |
+| BR-18 đền bù theo hạn mức | `CompensationService` |
+| FR-AUTH-04 phân quyền chi nhánh, thu hồi token | `BranchAccess`, `BranchGuard`, `TokenRevocationValidator` |
+| FR-ADM-02..04 bảo trì theo khoảng, ngày lễ, tham số | `MaintenanceService`, `PricingService`, `SettingService` |
 | FR-PAY-02/03 webhook idempotent, chữ ký HMAC | `PaymentService.handleGatewayResult`, `WebhookSignature` |
 
 Đơn `HELD` đã quá hạn nhưng job chưa chạy **vẫn chiếm chỗ**. Nhờ vậy, khi webhook về đúng khoảng trễ đó, việc xác nhận đơn không thể gây trùng chỗ.
@@ -126,7 +136,37 @@ Gửi token bằng header `Authorization: Bearer <accessToken>`. Cột **Quyền
 | GET | `/api/resources` | mọi nhân viên | — |
 | POST | `/api/resources/{id}/maintenance` · `/reactivate` | KT, QL, AD | UC17 (một phần). Bảo trì: nhắn khách của các đơn CONFIRMED chưa kết thúc trên vị trí (FR-OPS-07); vị trí đã bảo trì thì giữ nguyên, không nhắn lại |
 | GET | `/api/refunds?status=REQUESTED` | QL, AD | UC25 yêu cầu hoàn tiền theo trạng thái (mặc định `REQUESTED`), cũ nhất trước |
-| POST | `/api/refunds/{id}/complete` | QL, AD | FR-NOTI-04 xác nhận đã hoàn tay xong: `REQUESTED` → `REFUNDED`, nhắn khách. Trạng thái khác → `422 INVALID_REFUND_STATE` |
+| POST | `/api/refunds/{id}/complete` | QL, AD | FR-NOTI-04 xác nhận đã hoàn tay xong: `REQUESTED` / `FAILED` → `REFUNDED`, nhắn khách. Trạng thái khác → `422 INVALID_REFUND_STATE` |
+| POST | `/api/auth/guest` `{code, phone}` | public | FR-BOOK-07 khách vãng lai tra cứu đơn, nhận token chỉ mở đúng đơn đó |
+| GET | `/api/availability/suggestions?branchId=&type=&startAt=&endAt=&durationMinutes=&partySize=` | public | FR-SRCH-05 gợi ý khi hết chỗ. `/api/availability` cũng nhận `durationMinutes` thay `endAt` |
+| POST | `/api/bookings/auto-assign` `{branchId, type, ...}` | public | FR-BOOK-01 hệ thống tự gán vị trí |
+| POST | `/api/walk-ins` `{booking, paymentMethod?, checkInNow}` | LT, QL, AD | FR-OPS-01 |
+| POST | `/api/bookings/{id}/counter-payments` `{method: CASH/POS, amount}` | LT, QL, AD | FR-PAY-09 thu tại quầy |
+| GET | `/api/bookings/{id}/extension-quote?newEndAt=` | KH / khách vãng lai (đơn của mình), LT, QL, AD | FR-CHK-04 báo giá gia hạn (`/extend` cũng mở cho khách) |
+| GET | `/api/bookings/{id}/alternatives?untilAt=` | như trên | FR-CHK-05, FR-PAY-07 chỗ tương đương |
+| POST | `/api/bookings/{id}/relocate` `{resourceId}` | như trên | BR-11 chọn chỗ khác khi tiền về trễ |
+| POST | `/api/bookings/{id}/swap` `{resourceId, centerFault, reason}` | LT, QL, AD | FR-OPS-04 |
+| GET | `/api/bookings/{id}/wifi` · `/invoice` | như xem đơn | FR-CHK-02, FR-PAY-04 |
+| POST | `/api/bookings/{id}/check-in` · `/check-out` | LT, QL, AD | FR-OPS-02 theo đơn |
+| POST | `/api/kiosk/check-ins` · `/check-outs` `{qrToken, branchId}` | public | FR-CHK-01 khách tự quét ở cửa |
+| GET | `/api/menu?branchId=` | public | UC10 |
+| POST, GET | `/api/bookings/{id}/service-orders` | khách của đơn, LT, QL, AD | UC10 |
+| GET, POST | `/api/service-orders?branchId=` · `/{id}/prepare` · `/deliver` · `/reject` | LT, QL, AD | UC10 quầy |
+| POST | `/api/tickets` · `/{id}/attachments` (multipart) | đã đăng nhập | UC11 |
+| GET | `/api/me/tickets` | KH, khách vãng lai | FR-SVC-03 |
+| GET, PUT, POST | `/api/tickets?branchId=` · `/{id}` · `/{id}/assign` | mọi nhân viên | UC17 |
+| POST, GET | `/api/compensations` · `/{id}/approve` · `/reject` | LT tạo; QL, AD duyệt | UC18 |
+| GET | `/api/ops/dashboard?branchId=` · `/api/ops/stream` (SSE) | mọi nhân viên | FR-OPS-03 |
+| GET, POST | `/api/resources/{id}/affected-bookings` · `/cleaned` | mọi nhân viên | FR-OPS-07, FR-CHK-08 |
+| POST | `/api/refunds/{id}/retry` | QL, AD | FR-PAY-08 |
+| GET | `/api/membership-plans` | public | Gói đang bán |
+| POST | `/api/me/memberships` · `/{passId}/payments` | KH | Mua gói |
+| POST | `/api/customers/{id}/memberships` | LT, QL, AD | Bán gói tại quầy |
+| GET | `/api/reports/occupancy` · `/revenue` · `/operations` · `/promotions` · `/export` `?branchId=&from=&to=` | QL, AD | UC22 |
+| GET, POST, DELETE | `/api/admin/maintenance-windows` | xem: mọi nhân viên; sửa: KT, QL, AD | FR-ADM-02 |
+| GET, POST, DELETE | `/api/admin/holidays` | xem: mọi nhân viên; sửa: QL, AD | FR-ADM-03 |
+| GET, PUT | `/api/admin/settings` · `/{key}` | xem: QL, AD; sửa: AD | FR-ADM-04 |
+| GET | `/api/admin/audit-logs` | QL, AD | FR-OPS-09 |
 
 **Quản trị danh mục (CRUD: `GET` danh sách, `GET /{id}`, `POST`, `PUT /{id}`, `DELETE /{id}`)**
 
@@ -169,17 +209,14 @@ curl -X POST "localhost:8080/api/payments/sandbox/<gatewayTransactionId>/complet
 
 ## Chưa cài đặt
 
-- UC01 phần còn lại: khách sửa hồ sơ, đổi / quên mật khẩu, mua gói thành viên, refresh token / thu hồi token. Phân quyền theo chi nhánh (FR-AUTH-04): nhân viên chi nhánh A vẫn thấy dữ liệu chi nhánh B.
-- UC10, UC11, UC17 đầy đủ, UC18: gọi dịch vụ, ticket sự cố, sắp xếp lại booking khi bảo trì, đền bù.
-- UC13–UC15: màn hình quầy, walk-in thu tiền mặt, đổi chỗ.
-- UC22: báo cáo.
-- UC25: job đối soát chủ động, gọi API hoàn tiền của cổng (hiện ghi `refund` REQUESTED, quản lý hoàn tay rồi xác nhận REFUNDED).
-- UC26: nhắc lịch trước 30 phút, thông báo đền bù, kênh thật SMS/Zalo/Email (mọi tin, kể cả OTP, hiện chỉ ghi log).
-- Hóa đơn điện tử, tích hợp cửa kiểm soát/Wi-Fi.
+- Cổng thanh toán thật (FR-PAY-01), kênh gửi tin thật (FR-NOTI-01), thiết bị cửa / Wi-Fi thật, hóa đơn điện tử: cần tài khoản nhà cung cấp, hiện dùng lớp giả lập / ghi log.
+- Sửa kích thước block khi đang chạy (FR-ADM-04).
+- Refresh token, đổi SĐT tài khoản, rate limit, chế độ offline tại quầy (NFR-05), giao diện tiếng Anh (NFR-13).
 
 ## Lưu ý trước khi lên production
 
-- **Thông báo:** tin nhắn đang được gửi trong transaction, trước khi commit. Khi nối SMS / Zalo thật cần chuyển sang gửi sau commit (hoặc qua bảng `notification_job` + job gửi).
-- **Test trên PostgreSQL:** integration test đang chạy trên H2, nên exclusion constraint `ex_booking_no_overlap` và các partial index chưa được kiểm tra tự động. Nên thêm Testcontainers.
+- **Cổng ngoài:** viết lớp mới cài đặt `PaymentGateway`, `NotificationSender`, `AccessGateway` thay lớp giả lập.
+- **Test trên PostgreSQL:** mặc định test chạy H2. Chạy integration test trên PostgreSQL: tạo database trống, chạy `schema.sql`, rồi đặt `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_JPA_HIBERNATE_DDL_AUTO=validate` và chạy `mvn test -Dtest=*IntegrationTest` (không dùng database đang có dữ liệu).
+- **Nhiều server:** ảnh ticket lưu thư mục máy chủ (`upload.directory`), cần chuyển sang nơi lưu chung.
 - **Cấu hình:** đặt `DB_*`, `PAYMENT_WEBHOOK_SECRET`, `JWT_SECRET`; tắt `payment.sandbox.enabled`, `app.seed-demo-data`.
 - **Bảo mật:** đổi mật khẩu các tài khoản nhân viên mẫu (`Cowork@123`); thêm giới hạn số lần gọi (rate limit) cho `/api/auth/*`, đặc biệt `/api/auth/otp`.

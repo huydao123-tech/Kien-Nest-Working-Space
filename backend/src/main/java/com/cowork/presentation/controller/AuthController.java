@@ -1,9 +1,12 @@
 package com.cowork.presentation.controller;
 
 import com.cowork.business.service.AuthService;
+import com.cowork.business.service.BookingService;
 import com.cowork.business.service.OtpService;
 import com.cowork.dto.AuthDtos.AuthResponse;
 import com.cowork.dto.AuthDtos.ChangePasswordRequest;
+import com.cowork.dto.AuthDtos.GuestAccessResponse;
+import com.cowork.dto.AuthDtos.GuestLookupRequest;
 import com.cowork.dto.AuthDtos.LoginRequest;
 import com.cowork.dto.AuthDtos.OtpLoginRequest;
 import com.cowork.dto.AuthDtos.OtpRequest;
@@ -34,10 +37,18 @@ class AuthController {
 
     private final AuthService authService;
     private final OtpService otpService;
+    private final BookingService bookingService;
 
-    AuthController(AuthService authService, OtpService otpService) {
+    AuthController(AuthService authService, OtpService otpService, BookingService bookingService) {
         this.authService = authService;
         this.otpService = otpService;
+        this.bookingService = bookingService;
+    }
+
+    /** FR-BOOK-07: khách vãng lai tra cứu đơn bằng mã đơn + SĐT. Công khai. */
+    @PostMapping("/guest")
+    GuestAccessResponse guest(@Valid @RequestBody GuestLookupRequest request) {
+        return authService.guestAccess(bookingService.lookup(request.code(), request.phone()));
     }
 
     @PostMapping("/otp")

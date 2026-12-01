@@ -3,9 +3,9 @@
 | Mục | Nội dung |
 |---|---|
 | Loại | Tính năng mới (hoàn thiện UC02) |
-| Liên kết | UC02, FR-SRCH-01, FR-SRCH-02, FR-SRCH-03, FR-SRCH-04, FR-SRCH-06, BR-01, BR-09, BR-14, SRS Q1 |
+| Liên kết | UC02, FR-SRCH-01, FR-SRCH-02, FR-SRCH-03, FR-SRCH-04, FR-SRCH-06, BR-01, BR-09, BR-14, SRS Q1 · **Prompt 3:** UC02 · FR-SRCH-01, FR-SRCH-05 |
 | Người viết | huydao123-tech (code và spec do Claude viết) |
-| Ngày | 2026-11-01 |
+| Ngày | 2026-11-01, 2026-11-23 (Prompt 3) |
 
 ---
 
@@ -16,6 +16,12 @@ Khách chọn chi nhánh, loại không gian, khung giờ, số người và ti�
 2. sơ đồ mặt bằng gồm mọi vị trí của chi nhánh, mỗi vị trí có tọa độ và trạng thái trong khung giờ đó (Trống / Đang giữ / Đã đặt / Bảo trì).
 
 Khung giờ chỉ hợp lệ khi: nằm trong giờ mở cửa của chi nhánh, không ở quá khứ, dài ít nhất 1 giờ. API giữ chỗ dùng đúng các quy tắc này.
+
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+Khách nhập thời lượng thay cho giờ kết thúc; hết chỗ thì được gợi ý khung giờ gần nhất và loại chỗ khác còn trống.
+
+Đã xử lý: `ticket-request/tra-cuu-cho-trong.md` **Prompt 3** (xong). Prompt do AI viết theo yêu cầu "điền cả prompt vào các file ticket request" của người dùng trong chat, trạng thái để `open` cho người dùng tự chuyển. Không hỏi lại câu nào.
 
 ### 1.1. Bug (chỉ điền nếu là sửa lỗi)
 
@@ -39,6 +45,10 @@ Không có. Đây là phần còn thiếu của UC02, không phải lỗi:
 - Không hỗ trợ đơn qua đêm (vắt sang ngày hôm sau) và chi nhánh mở cửa qua nửa đêm.
 - Không có API quản trị để sửa tọa độ, tiện ích hay giờ mở cửa (UC19).
 - Không có đăng nhập: các API tra cứu là công khai.
+
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+- Không gợi ý sang ngày khác hoặc chi nhánh khác.
 
 ---
 
@@ -83,6 +93,13 @@ POST /api/bookings                               (giữ chỗ, UC03 — đã có
       → BookingWindowPolicy.validate()           cùng quy tắc với lúc tìm
 ```
 
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+```
+GET /api/availability?durationMinutes= → AvailabilityController.endOf → AvailabilityService.search
+GET /api/availability/suggestions → AvailabilityService.suggest
+```
+
 ### 2.2. File sẽ phải sửa / tạo
 
 | File | Sửa hay tạo mới | Sửa cái gì |
@@ -111,12 +128,23 @@ POST /api/bookings                               (giữ chỗ, UC03 — đã có
 | `backend/src/test/java/com/cowork/business/service/BookingServiceTest.java` | Sửa | Constructor mới của `BookingService` và `BookingProperties` |
 | `backend/README.md`, `docs/database.md` | Sửa | Bảng API, ý nghĩa cột tọa độ |
 
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+| File | Sửa hay tạo mới | Sửa cái gì |
+|---|---|---|
+| `AvailabilityService`, `AvailabilityController`, `AvailabilityDtos` | Sửa | `suggest`, `SuggestionResponse`, `durationMinutes` |
+
 ### 2.3. File KHÔNG được đụng vào
 
 - `PricingService` và cách tính giá (BR-03, BR-04).
 - Các luồng thanh toán, check-in/out, gia hạn, hủy trong `BookingService`. Chỉ được sửa phần kiểm tra đầu vào của `hold()`.
 - Các entity khác ngoài `SpaceResource`.
 - Ràng buộc chống trùng chỗ `ex_booking_no_overlap` trong `schema.sql`.
+
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+- `docs/SRS.md`, `docs/use-cases.md`, `ticket-response/AI-response-template.md`, `docs/lo-trinh-devsecops.md`, `result.md`, `.claude/CLAUDE.md`.
+- Database thật của người dùng (`working-space`).
 
 ### 2.4. Quy ước code phải theo
 
@@ -127,6 +155,12 @@ POST /api/bookings                               (giữ chỗ, UC03 — đã có
 - Ngày giờ là `LocalDateTime` theo giờ Việt Nam (`app.time-zone`), định dạng ISO `2026-11-02T09:00:00`.
 - Lấy thời gian hiện tại qua bean `Clock`, không gọi `LocalDateTime.now()` không tham số (để test chỉnh giờ được).
 - Khoảng thời gian là nửa mở `[startAt, endAt)`, giống BR-01.
+
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+- Quy tắc nghiệp vụ ở service, controller không dùng repository, service không biết HTTP (người gọi truyền qua `Actor`).
+- Đổi trạng thái đơn qua `BookingService.changeStatus`; khóa dòng vị trí trước khi kiểm tra trùng (BR-01); thời gian `LocalDateTime.now(clock)`; tiền `Money`.
+- Không thêm thư viện backend, không Lombok.
 
 ---
 
@@ -143,6 +177,10 @@ POST /api/bookings                               (giữ chỗ, UC03 — đã có
 
 Tọa độ tính theo % chứ không theo pixel, để ảnh sơ đồ phóng to/thu nhỏ thì vị trí vẫn đúng.
 
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+Không có.
+
 ### 3.2. SQL
 
 `db/schema.sql` đã được sửa sẵn (tạo bảng từ đầu). Với database **đang có dữ liệu**, chạy đoạn sau trong pgAdmin bằng tài khoản `postgres` (user `cowork` không có quyền sửa cấu trúc bảng):
@@ -158,11 +196,19 @@ CREATE INDEX IF NOT EXISTS idx_space_resource_zone ON space_resource (zone_id);
 
 Phải chạy đoạn này trước khi khởi động ứng dụng. Ứng dụng dùng `ddl-auto: validate`, nên khi thiếu cột `pos_x` sẽ báo lỗi và dừng ngay lúc khởi động.
 
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+Không có thay đổi riêng cho ticket này. Vẫn phải chạy `backend/db/upgrade-hoan-thien.sql` (tài khoản `postgres`) vì ứng dụng bản mới kiểm tra cấu trúc của mọi bảng lúc khởi động.
+
 ### 3.3. Dữ liệu cũ
 
 - Các vị trí đang có nhận `pos_x = pos_y = NULL`. Vẫn tìm và đặt được bình thường; trên sơ đồ, tọa độ trả về `null` để giao diện tự xử lý (ví dụ xếp vào danh sách "chưa có vị trí").
 - Muốn có tọa độ mẫu thì chạy lại `db/data.sql`. File này xóa và nạp lại toàn bộ dữ liệu mẫu.
 - Vị trí có `zone_id = NULL` không thuộc chi nhánh nào, nên không xuất hiện khi tìm theo chi nhánh. Khi giữ chỗ cho vị trí đó, hệ thống bỏ qua kiểm tra giờ mở cửa (không biết chi nhánh), nhưng vẫn kiểm tra quá khứ và thời lượng tối thiểu.
+
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+Không có.
 
 ### 3.4. Entity / DTO cần cập nhật
 
@@ -172,6 +218,10 @@ Phải chạy đoạn này trước khi khởi động ứng dụng. Ứng dụn
 | `BookingProperties` | `minDuration` (mặc định `1h`) | `Duration` |
 | `AvailabilityDtos` (mới) | `BranchResponse`, `AmenityResponse`, `ResourceAmenityResponse`, `AvailableResource`, `FloorPlanResponse`, `ZonePlan`, `ResourceSlot`, enum `SlotStatus` | record / enum |
 | `BookingRepository.Occupancy` (mới) | `getResourceId()`, `getStatus()` | interface projection |
+
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+Không có.
 
 ---
 
@@ -319,6 +369,16 @@ Request và response giữ nguyên. Thêm các lỗi sau, do áp cùng quy tắc
 
 Thứ tự kiểm tra thay đổi: hệ thống tìm và khóa vị trí **trước** (không có → `404`), rồi mới kiểm tra khung giờ. Trước đây khung giờ được kiểm tra trước.
 
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+#### `GET /api/availability` — thêm `durationMinutes` (dùng khi không gửi `endAt`)
+
+#### `GET /api/availability/suggestions?branchId=&type=&startAt=&endAt=|durationMinutes=&partySize=` — công khai
+
+**Response** `{ "nearbySlots": [{startAt,endAt,freeCount,quote}], "otherTypes": [AvailableResource] }`
+
+**Lỗi**: thiếu `startAt` hoặc cả `endAt` lẫn `durationMinutes` → `400 VALIDATION_FAILED`; khung giờ sai → như tìm chỗ.
+
 ---
 
 ## 5. Logic Flow — các bước xử lý
@@ -353,6 +413,11 @@ Thứ tự kiểm tra thay đổi: hệ thống tìm và khóa vị trí **trư�
 2. `BookingWindowPolicy.validate(startAt, endAt, branchOf(resource))`. `branchOf` lấy `resource.zone.branch`; zone rỗng → `null`, bỏ qua bước 5.4 và 5.5.
 3. Các bước sau giữ nguyên như cũ: `requireBookable` → kiểm tra trùng → tính giá → tạo đơn `HELD`.
 
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+1. Dịch khung ±30, ±60… tới ±180 phút, kiểm tra giờ mở cửa / quá khứ, giữ các khung còn ít nhất một chỗ cùng loại; dừng khi đủ 6 gợi ý.
+2. Các loại chỗ khác còn trống đúng khung giờ, đủ sức chứa.
+
 ### 5.1. Quy tắc nghiệp vụ / công thức
 
 | Quy tắc | Công thức | Ví dụ |
@@ -365,11 +430,21 @@ Thứ tự kiểm tra thay đổi: hệ thống tìm và khóa vị trí **trư�
 | Trạng thái trên sơ đồ | `MAINTENANCE` nếu vị trí đang bảo trì; ngược lại `BOOKED` nếu có đơn CONFIRMED/CHECKED_IN/OVERSTAY giao khung; ngược lại `HELD` nếu có đơn HELD giao khung; ngược lại `AVAILABLE` | Một vị trí có cả đơn HELD lẫn CHECKED_IN trong khung → `BOOKED` |
 | Giá dự kiến (FR-SRCH-04) | `PricingService.quote(type, range)` — không đổi | Focus Booth thứ Hai 09:00–11:00, 4 block × 45.000 → 180.000 (dữ liệu mẫu) |
 
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+| Quy tắc | Công thức | Ví dụ |
+|---|---|---|
+| Giờ kết thúc | `startAt + durationMinutes` | 09:00 + 120 → 11:00 |
+
 ### 5.2. Transaction và đồng thời
 
 - Tìm chỗ và xem sơ đồ chỉ **đọc**, chạy trong transaction `readOnly`, không khóa dòng nào.
 - Kết quả chỉ đúng tại lúc đọc. Hai khách có thể cùng thấy một chỗ trống; khi cả hai giữ chỗ, `BookingService.hold()` khóa dòng vị trí (`FOR UPDATE`) và kiểm tra lại chồng lấn. Một người được `201`, người kia nhận `409 SLOT_UNAVAILABLE`. Ràng buộc `ex_booking_no_overlap` trong DB là lớp bảo vệ cuối (đã có, không đổi).
 - Đơn `HELD` đã quá hạn nhưng job chưa giải phóng vẫn được tính là đang chiếm chỗ (hiện `HELD`, bị ẩn khỏi kết quả tìm). Cách này giống BR-01 lúc giữ chỗ, để không hứa một chỗ mà lát nữa giữ không được.
+
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+Chỉ đọc.
 
 ---
 
@@ -407,6 +482,16 @@ Thứ tự kiểm tra thay đổi: hệ thống tìm và khóa vị trí **trư�
 | E28 | DB lỗi giữa chừng | `500`; vì chỉ đọc nên không có gì phải rollback | Không đổi gì |
 | E29 | Dịch vụ ngoài lỗi | Không áp dụng — luồng này không gọi dịch vụ ngoài | — |
 
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+| # | Tình huống | Kết quả mong đợi | Dữ liệu sau đó |
+|---|---|---|---|
+| P3-E1 | Hết Hot Desk 19:00–21:00 | Gợi ý từ 17:00, và Pod cá nhân | Không đổi |
+| P3-E2 | Khung dịch ra ngoài giờ mở cửa | Bỏ qua khung đó | Không đổi |
+| P3-E3 | Thiếu `startAt` | `400 VALIDATION_FAILED` | Không đổi |
+
+Lỗi giữa chừng: Spring `@Transactional` rollback toàn bộ, trả `500` (không có code riêng để test).
+
 ---
 
 ## 7. Tiêu chí hoàn thành (Acceptance Criteria)
@@ -417,6 +502,15 @@ Thứ tự kiểm tra thay đổi: hệ thống tìm và khóa vị trí **trư�
 - [x] Không sửa file nào ngoài danh sách ở mục 2.2.
 - [x] Đúng quy ước ở mục 2.4.
 - [ ] Đã chạy đoạn SQL ở 3.2 trên PostgreSQL của máy dev và khởi động ứng dụng với `ddl-auto: validate` thành công. **Người dùng phải tự làm**, vì cần tài khoản `postgres`.
+
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+- [x] Edge case ở mục 6 có test ở mục 7.1 (dòng nào chỉ thử tay hoặc chưa thử thì ghi rõ).
+- [x] `mvn clean test`: `Tests run: 721, Failures: 0, Errors: 0, Skipped: 0` (H2). Chạy thêm toàn bộ integration test trên PostgreSQL 18 thật (cụm tạm, `schema.sql` mới, `ddl-auto: validate`, user `cowork`): `Tests run: 61, Failures: 0, Errors: 0`.
+- [x] Chạy lại SQL ở mục 3.2 hai lần không lỗi.
+- [x] Không sửa hành vi ngoài danh sách ở mục 2.2 (thêm: sắp lại thứ tự import ở một số file Java, cập nhật test cũ theo chữ ký hàm mới) và các tài liệu `README.md`, `backend/README.md`, `docs/database.md`, `backend/db/*`.
+- [x] Đúng quy ước ở mục 2.4.
+- [x] Đã cập nhật `checklist-use-case.md`.
 
 ### 7.1. Test cần viết
 
@@ -448,6 +542,13 @@ Cập nhật 2026-11-05: toàn bộ test loại **Unit** trong bảng này đã 
 
 E17 được bảo đảm bởi điều kiện `status <> INACTIVE` trong `findInBranch`. Dữ liệu seeder không có vị trí INACTIVE nên chưa có test riêng. E23 cũng chưa có test riêng.
 
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+| Test | Loại | Kiểm tra edge case |
+|---|---|---|
+| `FrontDeskIntegrationTest.simultaneousAutoAssign…` | Integration | P3-E1 |
+| `AvailabilityIntegrationTest` (cũ) | Integration | P3-E2, P3-E3 |
+
 ### 7.2. Kiểm tra tay
 
 Chạy nhanh không cần PostgreSQL (dữ liệu mẫu do `DemoDataSeeder` tạo; chi nhánh id = 1, mở cửa 07:00–22:00):
@@ -477,6 +578,14 @@ Kết quả mong đợi (đã chạy thử ngày 2026-11-01):
 
 Ngày trong ví dụ phải ở tương lai so với giờ máy, nếu không sẽ nhận `START_IN_PAST`.
 
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+```bash
+curl "localhost:8080/api/availability?branchId=1&type=HOT_DESK&startAt=2026-12-01T09:00:00&durationMinutes=120"
+```
+
+Tài khoản mẫu: mật khẩu `Cowork@123`.
+
 ---
 
 ## 8. Sau khi AI làm xong — tự đánh giá spec
@@ -488,6 +597,16 @@ Ngày trong ví dụ phải ở tương lai so với giờ máy, nếu không s�
 | AI làm sai ở đâu? | Chưa phát hiện sai. Chưa kiểm chứng trên PostgreSQL thật, vì database dev cần chạy ALTER (mục 3.2) bằng tài khoản `postgres` trước |
 | Spec bị hở ở mục nào (thiếu edge case, mơ hồ, thiếu tên file...)? | Yêu cầu gốc không nói rõ: (1) API giữ chỗ có phải áp cùng quy tắc giờ mở cửa và thời lượng tối thiểu không — đã quyết định là có (E25); (2) tọa độ đo theo đơn vị gì — đã chọn % kích thước ảnh; (3) lọc tiện ích theo AND hay OR, có lọc theo số lượng không — đã chọn AND, không lọc số lượng; (4) sơ đồ có lọc theo sức chứa / tiện ích không — đã chọn không |
 | Lần sau cần bổ sung gì vào template? | Thêm mục "Quyết định đã chốt" cho các câu hỏi kiểu trên; và một dòng "Có cần chạy migration trên DB dev không, ai chạy, bằng tài khoản nào" |
+
+**Prompt 3 — Tìm theo tổng số giờ, gợi ý khi hết chỗ**
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Code chạy đúng ngay lần đầu? | Không hoàn toàn: có lỗi biên dịch và test lệch chữ ký khi sửa hàng loạt, đã sửa trước khi báo xong. |
+| Phải chat lại mấy lần để sửa? | 0. |
+| AI làm sai ở đâu? | Không còn lỗi đã biết. |
+| Spec bị hở ở mục nào (thiếu edge case, mơ hồ, thiếu tên file...)? | AI tự quyết: biên ±3 giờ, tối đa khoảng 6 gợi ý. |
+| Lần sau cần bổ sung gì vào template? | Không có. |
 
 ---
 

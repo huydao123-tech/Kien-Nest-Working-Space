@@ -6,6 +6,7 @@ import com.cowork.dataaccess.entity.PriceRule;
 import com.cowork.dataaccess.entity.ResourceType;
 import com.cowork.dataaccess.enums.DayType;
 import com.cowork.dataaccess.enums.ResourceTypeCode;
+import com.cowork.dataaccess.repository.HolidayRepository;
 import com.cowork.dataaccess.repository.PriceRuleRepository;
 import com.cowork.dataaccess.valueobject.Money;
 import com.cowork.dataaccess.valueobject.TimeRange;
@@ -45,7 +46,7 @@ public class PricingServiceTest {
     @Before
     public void setUp() {
         priceRules = mock(PriceRuleRepository.class);
-        service = new PricingService(priceRules, new PricingProperties(30, new BigDecimal("1.5")));
+        service = new PricingService(priceRules, mock(HolidayRepository.class), new PricingProperties(30, new BigDecimal("1.5")));
         ResourceType fixedDesk = new ResourceType(TYPE, "Bàn cố định", null);
         when(priceRules.findByResourceTypeCode(TYPE)).thenReturn(List.of(
                 new PriceRule(fixedDesk, DayType.WEEKDAY, 0, 540, 25_000, "Thấp điểm sáng"),
@@ -200,7 +201,7 @@ public class PricingServiceTest {
     @Test
     public void test_overstaySurcharge_RoundsHalfUp_011() {
         // Làm tròn nửa lên: 25.000 × 1,00002 = 25.000,5 → 25.001.
-        service = new PricingService(priceRules, new PricingProperties(30, new BigDecimal("1.00002")));
+        service = new PricingService(priceRules, mock(HolidayRepository.class), new PricingProperties(30, new BigDecimal("1.00002")));
         TimeRange overstay = new TimeRange(MONDAY.withHour(18), MONDAY.withHour(18).withMinute(30));
         log.input("type = {}, overstay = {}", TYPE, overstay);
 

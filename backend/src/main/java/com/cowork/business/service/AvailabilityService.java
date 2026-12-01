@@ -10,9 +10,10 @@ import com.cowork.dataaccess.enums.BranchStatus;
 import com.cowork.dataaccess.enums.ResourceStatus;
 import com.cowork.dataaccess.enums.ResourceTypeCode;
 import com.cowork.dataaccess.repository.AmenityRepository;
-import com.cowork.dataaccess.repository.BookingRepository;
 import com.cowork.dataaccess.repository.BookingRepository.Occupancy;
+import com.cowork.dataaccess.repository.BookingRepository;
 import com.cowork.dataaccess.repository.BranchRepository;
+import com.cowork.dataaccess.repository.MaintenanceWindowRepository;
 import com.cowork.dataaccess.repository.SpaceResourceRepository;
 import com.cowork.dataaccess.valueobject.TimeRange;
 import com.cowork.dto.AvailabilityDtos.AmenityResponse;
@@ -21,6 +22,8 @@ import com.cowork.dto.AvailabilityDtos.BranchResponse;
 import com.cowork.dto.AvailabilityDtos.FloorPlanResponse;
 import com.cowork.dto.AvailabilityDtos.ResourceSlot;
 import com.cowork.dto.AvailabilityDtos.SlotStatus;
+import com.cowork.dto.AvailabilityDtos.SlotSuggestion;
+import com.cowork.dto.AvailabilityDtos.SuggestionResponse;
 import com.cowork.dto.AvailabilityDtos.ZonePlan;
 import com.cowork.dto.PriceQuote;
 import org.springframework.stereotype.Service;
@@ -28,11 +31,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -48,21 +53,28 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class AvailabilityService {
 
+    private static final int SUGGESTION_STEP_MINUTES = 30;
+    private static final int SUGGESTION_STEPS = 6;
+    private static final int MAX_SUGGESTIONS = 6;
+
     private final BranchRepository branches;
     private final AmenityRepository amenities;
     private final SpaceResourceRepository resources;
     private final BookingRepository bookings;
     private final PricingService pricing;
     private final BookingWindowPolicy windowPolicy;
+    private final MaintenanceWindowRepository maintenanceWindows;
 
     public AvailabilityService(BranchRepository branches, AmenityRepository amenities, SpaceResourceRepository resources,
-                               BookingRepository bookings, PricingService pricing, BookingWindowPolicy windowPolicy) {
+                               BookingRepository bookings, PricingService pricing, BookingWindowPolicy windowPolicy,
+                               MaintenanceWindowRepository maintenanceWindows) {
         this.branches = branches;
         this.amenities = amenities;
         this.resources = resources;
         this.bookings = bookings;
         this.pricing = pricing;
         this.windowPolicy = windowPolicy;
+        this.maintenanceWindows = maintenanceWindows;
     }
 
     /** Chi nhánh đang hoạt động, để khách chọn trước khi tìm. */
@@ -87,19 +99,69 @@ public class AvailabilityService {
         Branch branch = loadBranch(branchId);
         TimeRange range = windowPolicy.validate(startAt, endAt, branch);
         Set<String> required = requireKnownAmenities(amenityCodes);
+        return priced(free(resourcesOf(branchId, type), range, partySize, required), range);
+    }
 
-        List<SpaceResource> candidates = resourcesOf(branchId, type).stream()
-                .filter(r -> r.getStatus() == ResourceStatus.ACTIVE)
-                .filter(r -> r.getCapacity() >= partySize)
-                .filter(r -> amenityCodesOf(r).containsAll(required))
-                .toList();
-        Map<Long, SlotStatus> occupied = occupancy(candidates, range);
-        List<SpaceResource> free = candidates.stream().filter(r -> !occupied.containsKey(r.getId())).toList();
+    /**
+     * FR-SRCH-05: gợi ý khi không còn chỗ: khung giờ lân cận (lệch tối đa 3 giờ, cùng thời lượng, cùng loại chỗ) và
+     * loại chỗ khác còn trống đúng khung giờ. Khung không hợp lệ (ngoài giờ mở cửa, đã qua) thì bỏ qua.
+     */
+    public SuggestionResponse suggest(Long branchId, ResourceTypeCode type, LocalDateTime startAt, LocalDateTime endAt, int partySize) {
+        Branch branch = loadBranch(branchId);
+        TimeRange range = windowPolicy.validate(startAt, endAt, branch);
+        List<SpaceResource> all = resourcesOf(branchId, null);
+        List<SpaceResource> sameType = all.stream().filter(r -> r.getType() == type).toList();
+        List<SlotSuggestion> nearby = new ArrayList<>();
+        for (int step = 1; step <= SUGGESTION_STEPS && nearby.size() < MAX_SUGGESTIONS; step++) {
+            for (int sign : new int[]{-1, 1}) {
+                suggestSlot(branch, sameType, range, sign * step * SUGGESTION_STEP_MINUTES, partySize).ifPresent(nearby::add);
+            }
+        }
+        List<SpaceResource> otherTypes = all.stream().filter(r -> r.getType() != type).toList();
+        return new SuggestionResponse(nearby, priced(free(otherTypes, range, partySize, Set.of()), range));
+    }
+
+    private Optional<SlotSuggestion> suggestSlot(Branch branch, List<SpaceResource> sameType, TimeRange range, int shiftMinutes, int partySize) {
+        TimeRange shifted;
+        try {
+            shifted = windowPolicy.validate(range.startAt().plusMinutes(shiftMinutes), range.endAt().plusMinutes(shiftMinutes), branch);
+        } catch (DomainException e) {
+            return Optional.empty();
+        }
+        List<SpaceResource> free = free(sameType, shifted, partySize, Set.of());
         if (free.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(new SlotSuggestion(shifted.startAt(), shifted.endAt(), free.size(), pricing.quote(free.get(0).getType(), shifted)));
+    }
+
+    /** FR-CHK-05, BR-11: vị trí cùng loại, cùng chi nhánh với {@code resource} còn trống trong {@code range}, trừ chính nó. */
+    List<AvailableResource> equivalents(SpaceResource resource, TimeRange range, int partySize) {
+        Branch branch = BranchAccess.branchOf(resource);
+        if (branch == null) {
             return List.of();
         }
-        PriceQuote quote = pricing.quote(type, range);
-        return free.stream().map(r -> AvailableResource.from(r, quote)).toList();
+        List<SpaceResource> others = resourcesOf(branch.getId(), resource.getType()).stream()
+                .filter(r -> !r.getId().equals(resource.getId()))
+                .toList();
+        return priced(free(others, range, partySize, Set.of()), range);
+    }
+
+    private List<SpaceResource> free(List<SpaceResource> all, TimeRange range, int partySize, Set<String> requiredAmenities) {
+        List<SpaceResource> candidates = all.stream()
+                .filter(r -> r.getStatus() == ResourceStatus.ACTIVE)
+                .filter(r -> r.getCapacity() >= partySize)
+                .filter(r -> amenityCodesOf(r).containsAll(requiredAmenities))
+                .toList();
+        Map<Long, SlotStatus> occupied = occupancy(candidates, range);
+        return candidates.stream().filter(r -> !occupied.containsKey(r.getId())).toList();
+    }
+
+    private List<AvailableResource> priced(List<SpaceResource> free, TimeRange range) {
+        Map<ResourceTypeCode, PriceQuote> quotes = new EnumMap<>(ResourceTypeCode.class);
+        return free.stream()
+                .map(r -> AvailableResource.from(r, quotes.computeIfAbsent(r.getType(), t -> pricing.quote(t, range))))
+                .toList();
     }
 
     /**
@@ -173,6 +235,12 @@ public class AvailabilityService {
         // Chỗ mới của yêu cầu đổi chỗ đang chờ thanh toán: giống giữ chỗ tạm.
         for (Long resourceId : bookings.findPendingResourceIds(ids, range)) {
             result.putIfAbsent(resourceId, SlotStatus.HELD);
+        }
+        // FR-ADM-02: lịch bảo trì theo khoảng thời gian.
+        if (!ids.isEmpty()) {
+            for (Long resourceId : maintenanceWindows.findResourceIds(ids, range.startAt(), range.endAt())) {
+                result.put(resourceId, SlotStatus.MAINTENANCE);
+            }
         }
         return result;
     }

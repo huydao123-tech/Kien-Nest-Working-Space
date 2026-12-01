@@ -81,6 +81,13 @@ public final class AvailabilityDtos {
         }
     }
 
+    /** FR-SRCH-05: khung giờ lân cận còn {@code freeCount} vị trí cùng loại. */
+    public record SlotSuggestion(LocalDateTime startAt, LocalDateTime endAt, int freeCount, PriceQuote quote) {
+    }
+
+    public record SuggestionResponse(List<SlotSuggestion> nearbySlots, List<AvailableResource> otherTypes) {
+    }
+
     /** Sơ đồ mặt bằng của một chi nhánh trong khung giờ đang xem, chia theo khu vực. */
     public record FloorPlanResponse(Long branchId,
                                     String branchName,

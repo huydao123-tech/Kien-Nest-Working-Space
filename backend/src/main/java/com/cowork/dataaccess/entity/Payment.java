@@ -20,7 +20,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Một giao dịch thanh toán qua cổng cho một đơn đặt chỗ. */
+/** Một giao dịch thanh toán (qua cổng hoặc tại quầy) cho một đơn đặt chỗ hoặc một gói thành viên. */
 @Entity
 @Table(name = "payment")
 public class Payment {
@@ -29,8 +29,9 @@ public class Payment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "booking_id", nullable = false)
+    /** Trả cho đơn đặt chỗ; rỗng khi mua gói thành viên. Đúng một trong hai trường booking / membershipPass có giá trị. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "booking_id")
     private Booking booking;
 
     private long amount;
@@ -62,6 +63,16 @@ public class Payment {
 
     @OneToMany(mappedBy = "payment")
     private List<Refund> refunds = new ArrayList<>();
+
+    /** Gói thành viên đang mua; rỗng khi trả cho đơn. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "membership_pass_id")
+    private MembershipPass membershipPass;
+
+    /** FR-PAY-09: nhân viên thu tại quầy; rỗng = qua cổng. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "received_by")
+    private Staff receivedBy;
 
     public Payment() {
     }
@@ -148,5 +159,21 @@ public class Payment {
 
     public List<Refund> getRefunds() {
         return refunds;
+    }
+
+    public MembershipPass getMembershipPass() {
+        return membershipPass;
+    }
+
+    public void setMembershipPass(MembershipPass membershipPass) {
+        this.membershipPass = membershipPass;
+    }
+
+    public Staff getReceivedBy() {
+        return receivedBy;
+    }
+
+    public void setReceivedBy(Staff receivedBy) {
+        this.receivedBy = receivedBy;
     }
 }

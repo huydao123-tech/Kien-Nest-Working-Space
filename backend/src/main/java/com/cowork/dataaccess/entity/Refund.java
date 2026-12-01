@@ -50,6 +50,12 @@ public class Refund {
     @Column(name = "completed_at")
     private LocalDateTime completedAt;
 
+    @Column(name = "processing_at")
+    private LocalDateTime processingAt;
+
+    @Column(name = "last_error", length = 500)
+    private String lastError;
+
     public Refund() {
     }
 
@@ -132,6 +138,22 @@ public class Refund {
 
     public void setCompletedAt(LocalDateTime completedAt) {
         this.completedAt = completedAt;
+    }
+
+    public LocalDateTime getProcessingAt() {
+        return processingAt;
+    }
+
+    public void setProcessingAt(LocalDateTime processingAt) {
+        this.processingAt = processingAt;
+    }
+
+    public String getLastError() {
+        return lastError;
+    }
+
+    public void setLastError(String lastError) {
+        this.lastError = lastError;
     }
 }
 

@@ -1,5 +1,6 @@
 package com.cowork.dataaccess.entity;
 
+import com.cowork.dataaccess.enums.BookingChannel;
 import com.cowork.dataaccess.enums.BookingStatus;
 import com.cowork.dataaccess.enums.ChargeType;
 import com.cowork.dataaccess.valueobject.Money;
@@ -111,6 +112,11 @@ public class Booking {
     @Fetch(FetchMode.SELECT)
     @OrderBy("id")
     private List<BookingAddon> addons = new ArrayList<>();
+
+    /** FR-OPS-01: khách đặt online hay lễ tân tạo tại quầy. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private BookingChannel channel = BookingChannel.ONLINE;
 
     public Booking() {
     }
@@ -306,5 +312,13 @@ public class Booking {
 
     public List<BookingStatusHistory> getStatusHistory() {
         return statusHistory;
+    }
+
+    public BookingChannel getChannel() {
+        return channel;
+    }
+
+    public void setChannel(BookingChannel channel) {
+        this.channel = channel;
     }
 }

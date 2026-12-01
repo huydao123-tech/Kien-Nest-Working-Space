@@ -4,6 +4,8 @@ import com.cowork.business.service.RefundService;
 import com.cowork.dataaccess.enums.RefundStatus;
 import com.cowork.dto.RefundDtos.RefundResponse;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -26,13 +28,20 @@ class RefundController {
 
     @GetMapping
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    List<RefundResponse> list(@RequestParam(defaultValue = "REQUESTED") RefundStatus status) {
-        return refundService.list(status);
+    List<RefundResponse> list(@RequestParam(defaultValue = "REQUESTED") RefundStatus status, @AuthenticationPrincipal Jwt jwt) {
+        return refundService.list(status, Roles.actorOf(jwt));
     }
 
     @PostMapping("/{id}/complete")
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    RefundResponse complete(@PathVariable Long id) {
-        return refundService.complete(id);
+    RefundResponse complete(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        return refundService.complete(id, Roles.actorOf(jwt));
+    }
+
+    /** FR-PAY-08: cho hệ thống thử hoàn lại yêu cầu đã FAILED. */
+    @PostMapping("/{id}/retry")
+    @PreAuthorize(Roles.ADMIN_MANAGER)
+    RefundResponse retry(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        return refundService.retry(id, Roles.actorOf(jwt));
     }
 }

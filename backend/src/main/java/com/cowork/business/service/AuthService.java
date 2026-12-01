@@ -5,6 +5,7 @@ import com.cowork.business.exception.ConflictException;
 import com.cowork.business.exception.DomainException;
 import com.cowork.business.exception.NotFoundException;
 import com.cowork.business.service.TokenService.IssuedToken;
+import com.cowork.dataaccess.entity.Booking;
 import com.cowork.dataaccess.entity.Customer;
 import com.cowork.dataaccess.entity.Staff;
 import com.cowork.dataaccess.enums.StaffStatus;
@@ -14,6 +15,7 @@ import com.cowork.dataaccess.valueobject.ContactInfo;
 import com.cowork.dto.Actor;
 import com.cowork.dto.AuthDtos.AuthResponse;
 import com.cowork.dto.AuthDtos.ChangePasswordRequest;
+import com.cowork.dto.AuthDtos.GuestAccessResponse;
 import com.cowork.dto.AuthDtos.LoginRequest;
 import com.cowork.dto.AuthDtos.OtpLoginRequest;
 import com.cowork.dto.AuthDtos.ProfileResponse;
@@ -28,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
 /**
@@ -184,7 +187,7 @@ public class AuthService {
         return ProfileResponse.from(saved, memberships.summaryOf(saved.getId()));
     }
 
-    /** FR-AUTH-05: đổi mật khẩu — phải nhập đúng mật khẩu hiện tại, mật khẩu mới phải khác mật khẩu cũ. */
+    /** FR-AUTH-05: đổi mật khẩu — phải nhập đúng mật khẩu hiện tại, mật khẩu mới phải khác mật khẩu cũ. Token cũ hết hiệu lực. */
     public void changePassword(Actor actor, ChangePasswordRequest request) {
         Customer customer = requireAccount(actor);
         if (!passwordEncoder.matches(request.currentPassword(), customer.getPasswordHash())) {
@@ -194,6 +197,7 @@ public class AuthService {
             throw new DomainException("PASSWORD_UNCHANGED", "Mật khẩu mới phải khác mật khẩu hiện tại");
         }
         customer.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        customer.setTokensValidFrom(now().truncatedTo(ChronoUnit.SECONDS));
         customers.save(customer);
     }
 
@@ -207,6 +211,7 @@ public class AuthService {
                 .orElseThrow(() -> new AuthenticationFailedException(INVALID_CREDENTIALS, "Số điện thoại chưa có tài khoản"));
         otpService.verify(request.phone(), request.otp());
         customer.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+        customer.setTokensValidFrom(now().truncatedTo(ChronoUnit.SECONDS));
         if (customer.getPhoneVerifiedAt() == null) {
             customer.setPhoneVerifiedAt(now());
         }
@@ -225,6 +230,13 @@ public class AuthService {
         if (customers.findAccountByEmail(email).isPresent()) {
             throw new ConflictException("EMAIL_ALREADY_USED", "Email đã được dùng cho một tài khoản khác");
         }
+    }
+
+    /** FR-BOOK-07: khách vãng lai đã tra cứu đúng đơn (mã đơn + SĐT) nhận token chỉ dùng được cho đơn đó. */
+    @Transactional(readOnly = true)
+    public GuestAccessResponse guestAccess(Booking booking) {
+        IssuedToken token = tokens.issueGuest(booking.getId(), "Khách " + booking.getCode());
+        return new GuestAccessResponse(token.value(), token.expiresAt(), booking.getId());
     }
 
     private AuthResponse tokenFor(Customer customer) {

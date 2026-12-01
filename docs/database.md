@@ -4,9 +4,9 @@
 **SQL tham khảo:** [`backend/db/schema.sql`](../backend/db/schema.sql) — bảng được tạo thủ công trong pgAdmin 4, xem [README mục 4.2](../README.md#42-tạo-database-và-bảng-trong-pgadmin-4)
 **Tài liệu liên quan:** [SRS mục 5](SRS.md#5-yêu-cầu-dữ-liệu) · [State diagrams](diagrams.md#3-state-diagrams)
 
-Có **36 bảng**, chia hai phần:
+Có **40 bảng**, chia hai phần:
 - **Phần 1 — 10 bảng** code đang dùng. **Bắt buộc** tạo trước khi chạy ứng dụng.
-- **Phần 2 — 26 bảng** cho các chức năng làm sau. Đã có code: `staff`, `otp_code` (đăng nhập), `addon`, `booking_addon`, `voucher*`, `membership*`, `refund`, `notification_job`, `menu_*` và các bảng danh mục (CRUD). Ứng dụng chạy `ddl-auto: validate` nên vẫn phải tạo đủ 36 bảng.
+- **Phần 2 — 30 bảng** cho các chức năng làm sau. Đã có code: `staff`, `otp_code` (đăng nhập), `addon`, `booking_addon`, `voucher*`, `membership*`, `refund`, `notification_job`, `menu_*` và các bảng danh mục (CRUD). Ứng dụng chạy `ddl-auto: validate` nên vẫn phải tạo đủ 40 bảng.
 
 ---
 
@@ -81,6 +81,10 @@ Có **36 bảng**, chia hai phần:
 | 34 | `audit_log` | Hạ tầng | Nhật ký ai làm gì, khi nào | 2 |
 | 35 | `outbox_event` | Hạ tầng | Event chờ phát (transactional outbox) | 2 |
 | 36 | `otp_code` | Tài khoản | Mã OTP xác thực SĐT khi đăng ký / đăng nhập (đã băm) | 2 |
+| 37 | `maintenance_window` | Không gian | Lịch bảo trì vị trí theo khoảng thời gian (FR-ADM-02) | 2 |
+| 38 | `holiday` | Giá | Ngày lễ (FR-ADM-03) | 2 |
+| 39 | `system_setting` | Hạ tầng | Tham số sửa khi đang chạy (FR-ADM-04) | 2 |
+| 40 | `wifi_credential` | Sử dụng | Tài khoản Wi-Fi theo đơn (FR-CHK-02, FR-CHK-08) | 2 |
 
 ## 3. Sơ đồ quan hệ (ERD)
 
@@ -197,7 +201,7 @@ erDiagram
     }
 ```
 
-### 3.2. Toàn bộ 36 bảng
+### 3.2. Toàn bộ 40 bảng
 
 ```mermaid
 erDiagram
@@ -430,6 +434,23 @@ Chi tiết từng cột và ràng buộc xem trực tiếp trong `schema.sql` (m
 | Đồ ăn uống | `menu_item.is_drink` + `service_order_item.is_free_drink` để áp cốc nước miễn phí đầu tiên (BR-10) |
 | Sự cố | `ticket.priority = 'HIGH'` cho sự cố mạng (FR-SVC-03). `compensation.approved_by` có giá trị khi vượt `staff.compensation_limit` (BR-18) |
 | Hạ tầng | `notification_job` có index trên các lịch chưa gửi để job quét nhanh. Hiện code chỉ ghi dòng `END_WARNING` trạng thái `SENT` sau khi gửi cảnh báo sắp hết giờ (`send_at` = giờ kết thúc − số phút khách chọn) để không gửi trùng; chưa có lịch `SCHEDULED` chờ gửi. `audit_log` chỉ thêm, không sửa, không xóa |
+
+### Cột thêm ở đợt hoàn thiện (2026-11-23)
+
+| Bảng | Cột | Kiểu | Null? | Mặc định | Ý nghĩa |
+|---|---|---|---|---|---|
+| `customer`, `staff` | `tokens_valid_from` | `timestamp(6)` | Có | NULL | Token phát trước mốc này bị từ chối |
+| `space_resource` | `needs_cleaning` | `boolean` | Không | `false` | Chờ dọn sau check-out |
+| `price_rule` | `effective_from`, `effective_to` | `date` | Không / Có | `2000-01-01` / NULL | Ngày hiệu lực; `day_type` thêm `HOLIDAY`; EXCLUDE thêm `daterange` |
+| `booking` | `channel` | `varchar(10)` | Không | `ONLINE` | `ONLINE` / `WALK_IN` |
+| `booking_charge` | `charge_type` | | | | Thêm `SERVICE`, `SWAP_DIFFERENCE` |
+| `payment` | `booking_id` (cho phép NULL), `membership_pass_id`, `received_by` | `bigint` | Có | NULL | Trả cho đơn **hoặc** gói (`ck_payment_target`); `method` thêm `CASH`, `POS` |
+| `membership_pass` | `status` | | | | Thêm `PENDING_PAYMENT`, `CANCELLED` |
+| `refund` | `processing_at`, `last_error` | `timestamp(6)`, `varchar(500)` | Có | NULL | `status` thêm `PROCESSING`, `CANCELLED` |
+| `invoice_line` | `ck_invoice_line_values` | | | | Dòng giảm trừ âm, `amount = quantity × unit_price` |
+| `service_order` / `ticket` | `reject_reason` / `resolution` | `varchar` | Có | NULL | Lý do từ chối / cách xử lý |
+| `compensation` | `status`, `reason`, `decided_at` | | | `APPROVED` | Duyệt đền bù |
+| `notification_job` | `customer_id` (cho phép NULL), `staff_id`, `message`, `next_attempt_at` | | Có | NULL | Hàng đợi outbox; index `ux_notification_job_reminder` |
 
 ## 6. Quy trình thay đổi cấu trúc bảng
 

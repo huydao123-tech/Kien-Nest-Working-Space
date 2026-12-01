@@ -18,6 +18,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 
@@ -105,21 +106,30 @@ public final class CatalogDtos {
         }
     }
 
-    /** Khung giờ tính bằng phút trong ngày, nửa mở [startMinute, endMinute): 540 = 09:00, 1440 = hết ngày. */
+    /**
+     * Khung giờ tính bằng phút trong ngày, nửa mở [startMinute, endMinute): 540 = 09:00, 1440 = hết ngày.
+     * {@code effectiveFrom} bỏ trống = áp dụng từ trước tới nay, {@code effectiveTo} bỏ trống = không hết hạn (tính cả ngày cuối).
+     */
     public record PriceRuleRequest(@NotNull ResourceTypeCode type,
                                    @NotNull DayType dayType,
                                    @Min(0) @Max(1439) int startMinute,
                                    @Min(1) @Max(1440) int endMinute,
                                    @Min(0) long pricePerBlock,
-                                   @NotBlank @Size(max = 50) String label) {
+                                   @NotBlank @Size(max = 50) String label,
+                                   LocalDate effectiveFrom,
+                                   LocalDate effectiveTo) {
+
+        public PriceRuleRequest(ResourceTypeCode type, DayType dayType, int startMinute, int endMinute, long pricePerBlock, String label) {
+            this(type, dayType, startMinute, endMinute, pricePerBlock, label, null, null);
+        }
     }
 
     public record PriceRuleDetail(Long id, ResourceTypeCode type, DayType dayType, int startMinute, int endMinute,
-                                  long pricePerBlock, String label) {
+                                  long pricePerBlock, String label, LocalDate effectiveFrom, LocalDate effectiveTo) {
 
         public static PriceRuleDetail from(PriceRule p) {
             return new PriceRuleDetail(p.getId(), p.getResourceType().getCode(), p.getDayType(), p.getStartMinute(),
-                    p.getEndMinute(), p.getPricePerBlock(), p.getLabel());
+                    p.getEndMinute(), p.getPricePerBlock(), p.getLabel(), p.getEffectiveFrom(), p.getEffectiveTo());
         }
     }
 }

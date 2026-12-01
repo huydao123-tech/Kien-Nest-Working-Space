@@ -70,6 +70,9 @@ public class Ticket {
     @OneToMany(mappedBy = "ticket", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<TicketAttachment> attachments = new ArrayList<>();
 
+    @Column(name = "resolution", length = 500)
+    private String resolution;
+
     public Ticket() {
     }
 
@@ -181,5 +184,13 @@ public class Ticket {
     public void addAttachment(TicketAttachment attachment) {
         attachment.setTicket(this);
         attachments.add(attachment);
+    }
+
+    public String getResolution() {
+        return resolution;
+    }
+
+    public void setResolution(String resolution) {
+        this.resolution = resolution;
     }
 }

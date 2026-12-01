@@ -12,9 +12,10 @@ import com.cowork.dataaccess.enums.BookingStatus;
 import com.cowork.dataaccess.enums.ResourceStatus;
 import com.cowork.dataaccess.enums.ResourceTypeCode;
 import com.cowork.dataaccess.repository.AmenityRepository;
-import com.cowork.dataaccess.repository.BookingRepository;
 import com.cowork.dataaccess.repository.BookingRepository.Occupancy;
+import com.cowork.dataaccess.repository.BookingRepository;
 import com.cowork.dataaccess.repository.BranchRepository;
+import com.cowork.dataaccess.repository.MaintenanceWindowRepository;
 import com.cowork.dataaccess.repository.SpaceResourceRepository;
 import com.cowork.dataaccess.valueobject.Money;
 import com.cowork.dataaccess.valueobject.TimeRange;
@@ -77,7 +78,8 @@ public class AvailabilityServiceTest {
         bookings = mock(BookingRepository.class);
         pricing = mock(PricingService.class);
         BookingWindowPolicy windowPolicy = mock(BookingWindowPolicy.class);
-        service = new AvailabilityService(branches, amenities, resources, bookings, pricing, windowPolicy);
+        service = new AvailabilityService(branches, amenities, resources, bookings, pricing, windowPolicy,
+                mock(MaintenanceWindowRepository.class));
 
         branch = new Branch("HCM-Q1", "Cowork Nguyễn Huệ", "72 Nguyễn Huệ", LocalTime.of(7, 0), LocalTime.of(22, 0));
         branch.setId(BRANCH_ID);

@@ -70,6 +70,14 @@ public final class AuthDtos {
                                        @NotBlank @Size(min = 8, max = 72) String newPassword) {
     }
 
+    /** FR-BOOK-07: khách vãng lai tra cứu đơn. */
+    public record GuestLookupRequest(@NotBlank String code, @NotBlank String phone) {
+    }
+
+    /** Token chỉ thao tác được đơn {@code bookingId}. */
+    public record GuestAccessResponse(String accessToken, Instant expiresAt, Long bookingId) {
+    }
+
     public record AuthResponse(String accessToken, String tokenType, Instant expiresAt, ProfileResponse user) {
     }
 

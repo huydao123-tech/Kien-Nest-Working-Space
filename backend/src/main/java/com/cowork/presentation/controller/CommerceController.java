@@ -1,6 +1,7 @@
 package com.cowork.presentation.controller;
 
 import com.cowork.business.service.AddonService;
+import com.cowork.business.service.BranchGuard;
 import com.cowork.business.service.MembershipService;
 import com.cowork.business.service.MenuService;
 import com.cowork.business.service.VoucherService;
@@ -17,6 +18,8 @@ import com.cowork.dto.CommerceDtos.VoucherRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -39,12 +42,15 @@ class CommerceController {
     private final MenuService menu;
     private final VoucherService vouchers;
     private final MembershipService memberships;
+    private final BranchGuard guard;
 
-    CommerceController(AddonService addons, MenuService menu, VoucherService vouchers, MembershipService memberships) {
+    CommerceController(AddonService addons, MenuService menu, VoucherService vouchers, MembershipService memberships,
+                       BranchGuard guard) {
         this.addons = addons;
         this.menu = menu;
         this.vouchers = vouchers;
         this.memberships = memberships;
+        this.guard = guard;
     }
 
     /** FR-BOOK-02: add-on đang cho thuê của chi nhánh (công khai, không cần đăng nhập). */
@@ -70,20 +76,24 @@ class CommerceController {
     @PostMapping("/admin/addons")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    AddonDetail createAddon(@Valid @RequestBody AddonRequest request) {
+    AddonDetail createAddon(@Valid @RequestBody AddonRequest request, @AuthenticationPrincipal Jwt jwt) {
+        guard.branch(Roles.actorOf(jwt), request.branchId());
         return addons.create(request);
     }
 
     @PutMapping("/admin/addons/{id}")
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    AddonDetail updateAddon(@PathVariable Long id, @Valid @RequestBody AddonRequest request) {
+    AddonDetail updateAddon(@PathVariable Long id, @Valid @RequestBody AddonRequest request, @AuthenticationPrincipal Jwt jwt) {
+        guard.addon(Roles.actorOf(jwt), id);
+        guard.branch(Roles.actorOf(jwt), request.branchId());
         return addons.update(id, request);
     }
 
     @DeleteMapping("/admin/addons/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    void deleteAddon(@PathVariable Long id) {
+    void deleteAddon(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        guard.addon(Roles.actorOf(jwt), id);
         addons.delete(id);
     }
 
@@ -138,20 +148,24 @@ class CommerceController {
     @PostMapping("/admin/menu-items")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    MenuItemDetail createItem(@Valid @RequestBody MenuItemRequest request) {
+    MenuItemDetail createItem(@Valid @RequestBody MenuItemRequest request, @AuthenticationPrincipal Jwt jwt) {
+        guard.branch(Roles.actorOf(jwt), request.branchId());
         return menu.createItem(request);
     }
 
     @PutMapping("/admin/menu-items/{id}")
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    MenuItemDetail updateItem(@PathVariable Long id, @Valid @RequestBody MenuItemRequest request) {
+    MenuItemDetail updateItem(@PathVariable Long id, @Valid @RequestBody MenuItemRequest request, @AuthenticationPrincipal Jwt jwt) {
+        guard.menuItem(Roles.actorOf(jwt), id);
+        guard.branch(Roles.actorOf(jwt), request.branchId());
         return menu.updateItem(id, request);
     }
 
     @DeleteMapping("/admin/menu-items/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    void deleteItem(@PathVariable Long id) {
+    void deleteItem(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        guard.menuItem(Roles.actorOf(jwt), id);
         menu.deleteItem(id);
     }
 

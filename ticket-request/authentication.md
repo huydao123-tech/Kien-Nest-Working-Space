@@ -9,3 +9,7 @@ Kèm theo các chức năng CRUD tương ứng với các bảng da có trong db
 file response
 # Prompt 2(close)
 Hãy viết tính năng cho phép member Sửa hồ sơ, đổi / quên mật khẩu, xem số giờ gói còn lại ở trong trang hồ sơ
+# Prompt 3(open)
+- phân quyền theo chi nhánh: nhân viên có chi nhánh chỉ xem và thao tác được dữ liệu của chi nhánh mình, admin (không gán chi nhánh) thì xem hết
+- đổi mật khẩu, quên mật khẩu, khóa tài khoản nhân viên thì token cũ phải hết hiệu lực ngay
+- khách vãng lai chưa có cách xem đơn. Cho tra cứu đơn bằng mã đơn + SĐT, chỉ xem và thao tác được đúng đơn đó

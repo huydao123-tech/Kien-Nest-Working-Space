@@ -85,7 +85,8 @@ public class MembershipServiceTest {
         usages = mock(MembershipUsageRepository.class);
         resourceTypes = mock(ResourceTypeRepository.class);
         pricing = mock(PricingService.class);
-        service = new MembershipService(plans, passes, usages, resourceTypes, pricing, new PricingProperties(30, BigDecimal.ONE), clock);
+        service = new MembershipService(plans, passes, usages, resourceTypes, pricing, new PricingProperties(30, BigDecimal.ONE),
+                mock(CustomerService.class), mock(NotificationService.class), clock);
 
         hotDesk = new ResourceType(ResourceTypeCode.HOT_DESK, "Hot desk", null);
         when(resourceTypes.findByCode(ResourceTypeCode.HOT_DESK)).thenReturn(Optional.of(hotDesk));

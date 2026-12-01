@@ -1,5 +1,6 @@
 package com.cowork.presentation.controller;
 
+import com.cowork.business.service.BranchGuard;
 import com.cowork.business.service.CatalogService;
 import com.cowork.dto.CatalogDtos.AmenityDetail;
 import com.cowork.dto.CatalogDtos.AmenityRequest;
@@ -16,6 +17,8 @@ import com.cowork.dto.CatalogDtos.ZoneRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,9 +37,11 @@ import java.util.List;
 class CatalogController {
 
     private final CatalogService catalog;
+    private final BranchGuard guard;
 
-    CatalogController(CatalogService catalog) {
+    CatalogController(CatalogService catalog, BranchGuard guard) {
         this.catalog = catalog;
+        this.guard = guard;
     }
 
     // ---------------- branch ----------------
@@ -62,7 +67,8 @@ class CatalogController {
 
     @PutMapping("/branches/{id}")
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    BranchDetail updateBranch(@PathVariable Long id, @Valid @RequestBody BranchRequest request) {
+    BranchDetail updateBranch(@PathVariable Long id, @Valid @RequestBody BranchRequest request, @AuthenticationPrincipal Jwt jwt) {
+        guard.branch(Roles.actorOf(jwt), id);
         return catalog.updateBranch(id, request);
     }
 
@@ -90,20 +96,24 @@ class CatalogController {
     @PostMapping("/zones")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    ZoneDetail createZone(@Valid @RequestBody ZoneRequest request) {
+    ZoneDetail createZone(@Valid @RequestBody ZoneRequest request, @AuthenticationPrincipal Jwt jwt) {
+        guard.branch(Roles.actorOf(jwt), request.branchId());
         return catalog.createZone(request);
     }
 
     @PutMapping("/zones/{id}")
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    ZoneDetail updateZone(@PathVariable Long id, @Valid @RequestBody ZoneRequest request) {
+    ZoneDetail updateZone(@PathVariable Long id, @Valid @RequestBody ZoneRequest request, @AuthenticationPrincipal Jwt jwt) {
+        guard.zone(Roles.actorOf(jwt), id);
+        guard.branch(Roles.actorOf(jwt), request.branchId());
         return catalog.updateZone(id, request);
     }
 
     @DeleteMapping("/zones/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    void deleteZone(@PathVariable Long id) {
+    void deleteZone(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        guard.zone(Roles.actorOf(jwt), id);
         catalog.deleteZone(id);
     }
 
@@ -158,20 +168,24 @@ class CatalogController {
     @PostMapping("/resources")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    SpaceResourceDetail createResource(@Valid @RequestBody SpaceResourceRequest request) {
+    SpaceResourceDetail createResource(@Valid @RequestBody SpaceResourceRequest request, @AuthenticationPrincipal Jwt jwt) {
+        guard.zone(Roles.actorOf(jwt), request.zoneId());
         return catalog.createResource(request);
     }
 
     @PutMapping("/resources/{id}")
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    SpaceResourceDetail updateResource(@PathVariable Long id, @Valid @RequestBody SpaceResourceRequest request) {
+    SpaceResourceDetail updateResource(@PathVariable Long id, @Valid @RequestBody SpaceResourceRequest request, @AuthenticationPrincipal Jwt jwt) {
+        guard.resource(Roles.actorOf(jwt), id);
+        guard.zone(Roles.actorOf(jwt), request.zoneId());
         return catalog.updateResource(id, request);
     }
 
     @DeleteMapping("/resources/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    void deleteResource(@PathVariable Long id) {
+    void deleteResource(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        guard.resource(Roles.actorOf(jwt), id);
         catalog.deleteResource(id);
     }
 
@@ -226,20 +240,20 @@ class CatalogController {
     @PostMapping("/price-rules")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    PriceRuleDetail createPriceRule(@Valid @RequestBody PriceRuleRequest request) {
-        return catalog.createPriceRule(request);
+    PriceRuleDetail createPriceRule(@Valid @RequestBody PriceRuleRequest request, @AuthenticationPrincipal Jwt jwt) {
+        return catalog.createPriceRule(request, Roles.actorOf(jwt));
     }
 
     @PutMapping("/price-rules/{id}")
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    PriceRuleDetail updatePriceRule(@PathVariable Long id, @Valid @RequestBody PriceRuleRequest request) {
-        return catalog.updatePriceRule(id, request);
+    PriceRuleDetail updatePriceRule(@PathVariable Long id, @Valid @RequestBody PriceRuleRequest request, @AuthenticationPrincipal Jwt jwt) {
+        return catalog.updatePriceRule(id, request, Roles.actorOf(jwt));
     }
 
     @DeleteMapping("/price-rules/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize(Roles.ADMIN_MANAGER)
-    void deletePriceRule(@PathVariable Long id) {
-        catalog.deletePriceRule(id);
+    void deletePriceRule(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        catalog.deletePriceRule(id, Roles.actorOf(jwt));
     }
 }

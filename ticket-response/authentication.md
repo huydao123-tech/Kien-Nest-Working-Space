@@ -3,9 +3,9 @@
 | Mục | Nội dung |
 |---|---|
 | Loại | Tính năng mới |
-| Liên kết | ticket-request/authentication.md Prompt 1, Prompt 2 · UC01, UC23, UC19, UC20, UC21 · FR-AUTH-01..05, FR-ADM-04..07 |
+| Liên kết | ticket-request/authentication.md Prompt 1, Prompt 2 · UC01, UC23, UC19, UC20, UC21 · FR-AUTH-01..05, FR-ADM-04..07 · **Prompt 3:** UC01, UC06, UC23 · FR-AUTH-04, FR-BOOK-07 · NFR-08 |
 | Người viết | huydao123-tech (code và spec do AI viết) |
-| Ngày | 2026-11-03 (Prompt 1), 2026-11-08 (Prompt 2) |
+| Ngày | 2026-11-03 (Prompt 1), 2026-11-08 (Prompt 2), 2026-11-23 (Prompt 3) |
 
 ---
 
@@ -33,6 +33,12 @@ Các câu đã hỏi lại người dùng trước khi code (CLAUDE.md mục 1.8
 | Đăng ký cho ai, API cũ thế nào | Khách đăng ký có **OTP SĐT** (thêm bảng `otp_code`); nhân viên chỉ đăng nhập, tài khoản do ADMIN tạo; tra cứu + đặt chỗ vãng lai + thanh toán + webhook vẫn công khai, API còn lại cần token |
 | CRUD cho bảng nào | Chỉ **bảng danh mục**; bảng giao dịch (booking, payment, refund, invoice, audit_log...) chỉ đi qua luồng nghiệp vụ |
 
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+Nhân viên có chi nhánh chỉ xem và thao tác dữ liệu chi nhánh mình. Đổi / quên mật khẩu, khóa hoặc đổi quyền nhân viên thì token cũ hết hiệu lực ngay. Khách vãng lai tra cứu đơn bằng mã đơn + SĐT và chỉ thao tác được đúng đơn đó.
+
+Đã xử lý: `ticket-request/authentication.md` **Prompt 3** (xong). Prompt do AI viết theo yêu cầu "điền cả prompt vào các file ticket request" của người dùng trong chat, trạng thái để `open` cho người dùng tự chuyển. Không hỏi lại câu nào.
+
 ### 1.1. Bug (chỉ điền nếu là sửa lỗi)
 
 Không có — đây là tính năng mới. Ghi chú: lúc bắt đầu, `mvn test` có sẵn 1 test đỏ không liên quan ticket này (`AvailabilityIntegrationTest.rejectsInvalidSearchRequests`: gọi `/api/availability` thiếu `branchId` trả `400 INVALID_INPUT` thay vì `VALIDATION_FAILED`). Nguyên nhân: `AvailabilityController.search` khai `branchId` là `required = false`, null đi xuống `findById(null)` → `IllegalArgumentException`. Đã sửa thành `@RequestParam Long branchId` (đúng spec `tra-cuu-cho-trong.md` mục 4: `branchId` bắt buộc) để toàn bộ test xanh.
@@ -51,6 +57,11 @@ Không có — đây là tính năng mới. Ghi chú: lúc bắt đầu, `mvn te
 - Không giới hạn số lần gọi (rate limit) `/api/auth/*`; chỉ có chống gửi lại OTP trong 60 giây và khóa mã sau 5 lần nhập sai.
 - Không CRUD bảng giao dịch / bảng con: `booking`, `booking_charge`, `booking_status_history`, `booking_addon`, `payment`, `refund`, `invoice`, `invoice_line`, `voucher_redemption`, `membership_pass`, `membership_usage`, `service_order(_item)`, `ticket(_attachment)`, `compensation`, `notification_job`, `audit_log`, `outbox_event`, `otp_code`. Bảng nối `resource_amenity`, `voucher_resource_type`, `membership_plan_resource_type` được sửa qua API của bảng cha.
 - Không ghi `audit_log` khi quản trị sửa dữ liệu.
+
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+- Không làm refresh token. Không đổi SĐT tài khoản.
+- Danh sách danh mục (`GET /api/admin/*`) vẫn trả mọi chi nhánh để nhân viên tra cứu; chỉ chặn thao tác ghi.
 
 ---
 
@@ -80,6 +91,14 @@ GET/POST/PUT/DELETE /api/admin/**
   → CatalogController / CommerceController / PeopleController
   → CatalogService / AddonService / MenuService / VoucherService / MembershipService / StaffService / CustomerService
   → repository tương ứng → bảng danh mục
+```
+
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+```
+POST /api/auth/guest → AuthController.guest → BookingService.lookup (mã + SĐT) → AuthService.guestAccess → TokenService.issueGuest
+Mọi request có token → JwtDecoder → TokenRevocationValidator → bảng customer / staff
+Service xem / sửa đơn → BookingService.loadFor → BranchAccess.require
 ```
 
 ### 2.2. File sẽ phải sửa / tạo
@@ -136,11 +155,26 @@ GET/POST/PUT/DELETE /api/admin/**
 | `src/test/.../business/service/*ServiceTest.java` (17 file mới: `AddonServiceTest`, `AvailabilityServiceTest`, `BookingWindowPolicyTest`, `CatalogServiceTest`, `CustomerServiceTest`, `MembershipServiceTest`, `MenuServiceTest`, `NotificationServiceTest`, `OtpGeneratorTest`, `OtpServiceTest`, `PaymentServiceTest`, `PricingServiceTest`, `RefundServiceTest`, `ResourceServiceTest`, `StaffServiceTest`, `TokenServiceTest`, `VoucherServiceTest`) | Tạo | Yêu cầu chat "unit test cho tất cả các file service" |
 | `backend/README.md`, `checklist-use-case.md` | Sửa | Bảng API; FR-AUTH-05 → ✅ |
 
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+| File | Sửa hay tạo mới | Sửa cái gì |
+|---|---|---|
+| `business/service/BranchAccess`, `BranchGuard` | Tạo | Kiểm tra chi nhánh trong service; kiểm tra cho CRUD danh mục |
+| `config/TokenRevocationValidator` | Tạo | Từ chối token cũ, nhân viên bị khóa |
+| `dto/Actor` | Sửa | Thêm `branchId`, `bookingId` |
+| `TokenService`, `AuthService`, `StaffService`, `SecurityConfig`, `Roles`, `AuthController` | Sửa | Token khách vãng lai, mốc `tokens_valid_from` |
+| `business/exception/ForbiddenException`, `ApiExceptionHandler` | Tạo / sửa | 403 `BRANCH_FORBIDDEN` |
+
 ### 2.3. File KHÔNG được đụng vào
 
 - `ticket-request/*.md`, `ticket-response/AI-response-template.md`.
 - `CLAUDE.md` (không thuộc danh sách tài liệu AI được sửa) — xem mục 8: dòng "ĐÚNG 35 entity" giờ đã lệch.
 - `PaymentService`, `PaymentWebhookHandler`, `SandboxPaymentController`: thanh toán giữ công khai, không đổi.
+
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+- `docs/SRS.md`, `docs/use-cases.md`, `ticket-response/AI-response-template.md`, `docs/lo-trinh-devsecops.md`, `result.md`, `.claude/CLAUDE.md`.
+- Database thật của người dùng (`working-space`).
 
 ### 2.4. Quy ước code phải theo
 
@@ -150,6 +184,12 @@ GET/POST/PUT/DELETE /api/admin/**
 - CRUD service trả DTO (chuyển trong transaction) khi response cần quan hệ LAZY (tiện ích của vị trí, loại chỗ của voucher / gói).
 - Xóa bản ghi đang được tham chiếu: không tự xóa dây chuyền; database từ chối → `409 DATA_CONFLICT` (handler có sẵn). Service gọi `flush()` ngay sau `delete` để lỗi xảy ra trong lời gọi.
 - Danh sách con (tiện ích của vị trí, loại chỗ của voucher / gói) cập nhật kiểu so khớp (sửa / thêm / bỏ), không xóa hết rồi thêm lại — Hibernate chạy INSERT trước DELETE sẽ trùng khóa.
+
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+- Quy tắc nghiệp vụ ở service, controller không dùng repository, service không biết HTTP (người gọi truyền qua `Actor`).
+- Đổi trạng thái đơn qua `BookingService.changeStatus`; khóa dòng vị trí trước khi kiểm tra trùng (BR-01); thời gian `LocalDateTime.now(clock)`; tiền `Money`.
+- Không thêm thư viện backend, không Lombok.
 
 ---
 
@@ -168,6 +208,12 @@ GET/POST/PUT/DELETE /api/admin/**
 | | | `attempts` | `integer` | Không | `0` | `ck_otp_code_attempts >= 0` |
 | | | `consumed_at` | `timestamp(6)` | Có | | Có giá trị = mã đã dùng |
 | | | `created_at` | `timestamp(6)` | Không | | |
+
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+| Bảng | Thay đổi | Cột | Kiểu | Null? | Mặc định | Ghi chú |
+|---|---|---|---|---|---|---|
+| `customer`, `staff` | Thêm cột | `tokens_valid_from` | `timestamp(6)` | Có | NULL | NULL = không chặn token nào |
 
 ### 3.2. SQL
 
@@ -204,11 +250,24 @@ Hoặc trên máy dev: chạy lại cả `backend/db/schema.sql` rồi `backend/
 
 **Prompt 2:** không đổi database (dùng cột có sẵn `customer.notify_before_minutes`, `preferred_channel`, `password_hash`, `phone_verified_at` và bảng `membership_pass`). Không có SQL phải chạy.
 
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+Tài khoản: `postgres`. Chạy **một lần** cả file `backend/db/upgrade-hoan-thien.sql` (dùng chung cho mọi ticket đợt này, chạy lại không lỗi, không xóa dữ liệu) trong pgAdmin trên database `working-space`. Đã kiểm tra: database cũ chạy file này có cấu trúc giống hệt database tạo mới bằng `schema.sql`. Phần liên quan ticket này:
+
+```sql
+ALTER TABLE customer ADD COLUMN IF NOT EXISTS tokens_valid_from timestamp(6);
+ALTER TABLE staff ADD COLUMN IF NOT EXISTS tokens_valid_from timestamp(6);
+```
+
 ### 3.3. Dữ liệu cũ
 
 - Khách đang có: `password_hash = NULL` → là khách vãng lai, vẫn đặt chỗ như trước; muốn có tài khoản thì đăng ký bằng SĐT + OTP (nhận lại đơn cũ).
 - Nhân viên đang có: nếu `password_hash` không phải BCrypt thì không đăng nhập được → chạy câu `UPDATE` ở 3.2 (dev) hoặc ADMIN đặt lại mật khẩu qua `PUT /api/admin/staff/{id}`. Nếu database chưa có ADMIN nào dùng được thì phải tự `INSERT` một dòng `staff` role `ADMIN` với hash BCrypt.
 - `data.sql`: khách 1, 2, 4 có mật khẩu `Cowork@123`; khách 3, 5 là vãng lai.
+
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+Tài khoản cũ có `tokens_valid_from` rỗng nên token đang dùng không bị ảnh hưởng.
 
 ### 3.4. Entity / DTO cần cập nhật
 
@@ -221,6 +280,12 @@ Hoặc trên máy dev: chạy lại cả `backend/db/schema.sql` rồi `backend/
 | `ProfileResponse` (Prompt 2) | `notifyBeforeMinutes`, `preferredChannel`, `membership` | `Integer`, `NotificationChannel`, `MembershipSummary` |
 | `UpdateProfileRequest`, `ChangePasswordRequest`, `ResetPasswordRequest` (Prompt 2, mới) | xem mục 4 | — |
 | `MembershipPassResponse`, `MembershipSummary` (Prompt 2, mới) | `id, planName, remainingMinutes, purchasedAt, expiresAt, status, usable` · `remainingMinutes, passes` | — |
+
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+| Lớp | Field mới | Kiểu |
+|---|---|---|
+| `Customer`, `Staff` | `tokensValidFrom` | `LocalDateTime` |
 
 ---
 
@@ -400,6 +465,23 @@ Add-on `ACTIVE` của chi nhánh (cho khách chọn khi đặt chỗ, ticket boo
 
 Không đổi (vẫn công khai): `GET /api/branches`, `/api/amenities`, `/api/availability`, `/api/branches/{id}/floor-plan`, `POST /api/bookings`, `/api/bookings/{id}/payments`, `/api/payments/webhook`, `/api/payments/sandbox/**`.
 
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+#### `POST /api/auth/guest` — công khai
+
+**Request** `{ "code": "BK…", "phone": "09…" }` (bắt buộc cả hai)
+
+**Response** `200` `{ "accessToken", "expiresAt", "bookingId" }`
+
+**Lỗi**
+
+| HTTP | `code` | Khi nào |
+|---|---|---|
+| 400 | `VALIDATION_FAILED` | Thiếu trường |
+| 404 | `NOT_FOUND` | Sai mã hoặc sai SĐT (cùng một lỗi) |
+| 403 | `BRANCH_FORBIDDEN` | (mọi API của nhân viên) dữ liệu thuộc chi nhánh khác |
+| 401 | `UNAUTHORIZED` | Token đã bị thu hồi |
+
 ---
 
 ## 5. Logic Flow — các bước xử lý
@@ -429,6 +511,13 @@ Không đổi (vẫn công khai): `GET /api/branches`, `/api/amenities`, `/api/a
 3. `changePassword`: `BCrypt.matches(current)` sai → `INVALID_CURRENT_PASSWORD`; `matches(new)` đúng → `PASSWORD_UNCHANGED`; lưu hash mới.
 4. `resetPassword`: tìm khách theo SĐT **có mật khẩu**, không có → `401 INVALID_CREDENTIALS` (kiểm tra trước OTP để không tiêu mã); `OtpService.verify`; lưu hash mới; `phone_verified_at` rỗng thì ghi `now`; trả token.
 5. `MembershipService.summaryOf`: đọc mọi gói của khách (hết hạn sớm nhất trước); `status` hiển thị = `EXPIRED` nếu gói `ACTIVE` mà `now >= expiresAt`; `usable = status ACTIVE && remainingMinutes > 0`; `remainingMinutes` = tổng các gói `usable`.
+
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+1. Token mang `iat`; `TokenRevocationValidator` đọc tài khoản, từ chối nếu `iat < tokens_valid_from` hoặc nhân viên không ACTIVE / đã xóa.
+2. `AuthService.changePassword`, `resetPassword` đặt `tokens_valid_from = now` (cắt tới giây). `StaffService.update` đặt khi đổi mật khẩu, vai trò, chi nhánh hoặc trạng thái.
+3. Token khách vãng lai có `type=GUEST`, `bookingId`, role `GUEST_BOOKING`; `BookingService.loadFor` chỉ cho đơn đúng `bookingId`, đơn khác trả 404.
+4. Danh sách đơn của nhân viên lọc thêm `branchId` của token.
 
 ### 5.1. Quy tắc nghiệp vụ / công thức
 
@@ -462,11 +551,22 @@ Không đổi (vẫn công khai): `GET /api/branches`, `/api/amenities`, `/api/a
 | `booking` (giữ chỗ), `payment` (tạo, webhook) | Công khai | | | | Công khai | Khách vãng lai vẫn đặt được (FR-AUTH-01) |
 | Bảng giao dịch khác (`payment`, `refund`, `invoice`, `audit_log`...) | Không có API CRUD | | | | | Chỉ thay đổi qua luồng nghiệp vụ |
 
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+| Quy tắc | Công thức | Ví dụ |
+|---|---|---|
+| Chi nhánh | Nhân viên có `branch_id` chỉ thao tác chi nhánh đó; `branch_id` rỗng = mọi chi nhánh | Lễ tân chi nhánh 2 mở đơn chi nhánh 1 → 403 |
+| Thu hồi | Token hợp lệ khi `iat >= tokens_valid_from` | Đổi mật khẩu 07:01, token phát 07:00 → 401 |
+
 ### 5.2. Transaction và đồng thời
 
 - `OtpService.verify` chạy `REQUIRES_NEW` + `noRollbackFor = DomainException`: số lần nhập sai được lưu dù đăng ký bị lỗi. Hệ quả: mã đúng được đánh dấu đã dùng ngay cả khi bước sau của đăng ký lỗi → vì vậy mọi kiểm tra khác (tài khoản, email) chạy **trước** khi verify OTP.
 - Hai request đăng ký cùng SĐT cùng lúc: ràng buộc `uq_customer_phone` (và `@Version` trên `customer`) làm một request thất bại → `409 DATA_CONFLICT` / `CONCURRENT_UPDATE`. Hai tài khoản cùng email cùng lúc: `ux_customer_email_account` chặn trên PostgreSQL (H2 không có index này — xem mục 8).
 - CRUD: các bảng có `version` (`voucher`, `space_resource`...) dùng khóa lạc quan → `409 CONCURRENT_UPDATE`. Trùng mã do hai request song song → ràng buộc UNIQUE → `409 DATA_CONFLICT`.
+
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+Mỗi request đọc tài khoản một lần (đánh đổi để thu hồi ngay). Token phát cùng giây với lúc đổi mật khẩu vẫn dùng được.
 
 ---
 
@@ -514,6 +614,21 @@ Không đổi (vẫn công khai): `GET /api/branches`, `/api/amenities`, `/api/a
 | E37 | Hồ sơ có gói hết hạn, gói dùng hết, gói còn phút | Gói hết hạn `EXPIRED`, gói 0 phút / USED_UP `usable = false`; tổng chỉ cộng gói còn dùng được | — |
 | E38 | Hai request đổi mật khẩu cùng lúc | Khóa lạc quan `customer.version` → một cái `409 CONCURRENT_UPDATE` | Một hash — không có test tự động |
 
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+| # | Tình huống | Kết quả mong đợi | Dữ liệu sau đó |
+|---|---|---|---|
+| P3-E1 | Lễ tân chi nhánh khác xem đơn | `403 BRANCH_FORBIDDEN` | Không đổi |
+| P3-E2 | Lễ tân chi nhánh khác tìm đơn | Danh sách rỗng | Không đổi |
+| P3-E3 | Đổi mật khẩu rồi dùng token cũ | `401 UNAUTHORIZED` | Không đổi |
+| P3-E4 | Khóa nhân viên đang đăng nhập | `401 UNAUTHORIZED` | — |
+| P3-E5 | Khách vãng lai mở đơn khác | `404 NOT_FOUND` | Không đổi |
+| P3-E6 | Đúng mã đơn, sai SĐT | `404 NOT_FOUND` | Không đổi |
+| P3-E7 | Khách vãng lai gọi API danh sách đơn | `403 FORBIDDEN` | Không đổi |
+| P3-E8 | Quản lý sửa chi nhánh khác | `403 BRANCH_FORBIDDEN` | Không đổi |
+
+Lỗi giữa chừng: Spring `@Transactional` rollback toàn bộ, trả `500` (không có code riêng để test).
+
 ---
 
 ## 7. Tiêu chí hoàn thành (Acceptance Criteria)
@@ -525,6 +640,15 @@ Không đổi (vẫn công khai): `GET /api/branches`, `/api/amenities`, `/api/a
 - [x] File sửa ngoài danh sách dự kiến: `AvailabilityController.java` (đã ghi lý do ở 2.2).
 - [x] Đúng quy ước ở mục 2.4.
 - [x] Số entity = số bảng = 36.
+
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+- [x] Edge case ở mục 6 có test ở mục 7.1 (dòng nào chỉ thử tay hoặc chưa thử thì ghi rõ).
+- [x] `mvn clean test`: `Tests run: 721, Failures: 0, Errors: 0, Skipped: 0` (H2). Chạy thêm toàn bộ integration test trên PostgreSQL 18 thật (cụm tạm, `schema.sql` mới, `ddl-auto: validate`, user `cowork`): `Tests run: 61, Failures: 0, Errors: 0`.
+- [x] Chạy lại SQL ở mục 3.2 hai lần không lỗi.
+- [x] Không sửa hành vi ngoài danh sách ở mục 2.2 (thêm: sắp lại thứ tự import ở một số file Java, cập nhật test cũ theo chữ ký hàm mới) và các tài liệu `README.md`, `backend/README.md`, `docs/database.md`, `backend/db/*`.
+- [x] Đúng quy ước ở mục 2.4.
+- [x] Đã cập nhật `checklist-use-case.md`.
 
 ### 7.1. Test cần viết
 
@@ -583,6 +707,15 @@ Không đổi (vẫn công khai): `GET /api/branches`, `/api/amenities`, `/api/a
 | `BookingFlowIntegrationTest`, `AvailabilityIntegrationTest` (cũ, thêm token) | Integration | Luồng cũ chạy đúng với phân quyền mới |
 | — | — | E24 (đồng thời), E25 (DB lỗi), E26 (SMS lỗi), E27 (dữ liệu cũ): không có test tự động — dựa vào ràng buộc DB / chạy SQL tay |
 
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+| Test | Loại | Kiểm tra edge case |
+|---|---|---|
+| `ManagementIntegrationTest.changingPasswordRevokesOldToken` | Integration | P3-E3 |
+| `ManagementIntegrationTest.lockedStaffAndOtherBranchStaffAreRejected` | Integration | P3-E1, P3-E2, P3-E4 |
+| `StayIntegrationTest.guestTokenOnlyOpensItsOwnBooking` | Integration | P3-E5, P3-E6, P3-E7 |
+| `AdminCrudIntegrationTest.adminCreatesBranchManagerUpdatesStaffReads` | Integration | P3-E8 |
+
 ### 7.2. Kiểm tra tay
 
 ```bash
@@ -609,6 +742,14 @@ curl -X POST localhost:8080/api/auth/password/reset -H "Content-Type: applicatio
 
 Kết quả mong đợi: `PUT` trả hồ sơ có `membership.remainingMinutes`; đổi mật khẩu trả `204`; đặt lại trả `200` kèm token mới.
 
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+```bash
+curl -X POST localhost:8080/api/auth/guest -H "Content-Type: application/json" -d '{"code":"BK...","phone":"0912345678"}'
+```
+
+Tài khoản mẫu: mật khẩu `Cowork@123`.
+
 ---
 
 ## 8. Sau khi AI làm xong — tự đánh giá spec
@@ -622,6 +763,16 @@ Kết quả mong đợi: `PUT` trả hồ sơ có `membership.remainingMinutes`;
 | Prompt 2 — chạy đúng ngay lần đầu? | Có: test mới và cũ qua ngay; chỉ phải sửa `AuthServiceTest` vì constructor `AuthService` thêm `MembershipService` |
 | Prompt 2 — spec bị hở | (1) Prompt không nói quên mật khẩu xác thực bằng gì → đã hỏi, chọn OTP SĐT. (2) AI tự quyết: không cho đổi SĐT trong hồ sơ; sai mật khẩu hiện tại trả `422` (không phải `401`); đặt lại mật khẩu xong đăng nhập luôn (trả token); hồ sơ trả số **phút** (không làm tròn ra giờ); gói `ACTIVE` quá hạn hiển thị `EXPIRED` dù database chưa đổi trạng thái; token cũ không bị thu hồi khi đổi mật khẩu. (3) Yêu cầu chat "unit test cho tất cả các file service": AI hiểu là 19 file trong `business/service/` (gồm `BookingWindowPolicy`, `OtpGenerator` là `@Component`); `business/job/BookingJobs` chỉ gọi service nên không viết unit test. Trong lúc viết test phát hiện `CatalogService.requireNoOverlap` gọi `r.getId().equals(...)` — nếu một mức giá chưa có id sẽ `NullPointerException`; với dữ liệu thật id luôn có nên chưa sửa |
 | Lần sau cần bổ sung gì vào template? | Mục "Câu hỏi đã hỏi lại người dùng" (đang ghi tạm trong mục 1); cột "Quyền" trong mỗi khối API ở mục 4 |
+
+**Prompt 3 — Phân quyền chi nhánh, thu hồi token, khách vãng lai xem đơn**
+
+| Câu hỏi | Trả lời |
+|---|---|
+| Code chạy đúng ngay lần đầu? | Không hoàn toàn: có lỗi biên dịch và test lệch chữ ký khi sửa hàng loạt, đã sửa trước khi báo xong. |
+| Phải chat lại mấy lần để sửa? | 0. |
+| AI làm sai ở đâu? | Không còn lỗi đã biết. |
+| Spec bị hở ở mục nào (thiếu edge case, mơ hồ, thiếu tên file...)? | AI tự quyết: thu hồi bằng mốc thời gian trên tài khoản thay vì danh sách đen; sai mã và sai SĐT trả cùng lỗi; test cũ `AdminCrudIntegrationTest` đổi theo quy tắc mới. SRS / use case cần cập nhật: không có. |
+| Lần sau cần bổ sung gì vào template? | Không có. |
 
 ---
 

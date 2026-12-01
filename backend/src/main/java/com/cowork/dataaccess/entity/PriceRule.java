@@ -12,6 +12,8 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 
+import java.time.LocalDate;
+
 /**
  * Đơn giá một block giờ cho một loại không gian trong một khung giờ của ngày (cao điểm / thấp điểm).
  * Khung giờ tính bằng phút trong ngày, nửa mở [startMinute, endMinute).
@@ -40,6 +42,14 @@ public class PriceRule {
 
     @Column(nullable = false, length = 50)
     private String label;
+
+    /** FR-ADM-03: ngày đầu áp dụng. */
+    @Column(name = "effective_from", nullable = false)
+    private LocalDate effectiveFrom = LocalDate.of(2000, 1, 1);
+
+    /** Ngày cuối áp dụng (tính cả ngày này); rỗng = không hết hạn. */
+    @Column(name = "effective_to")
+    private LocalDate effectiveTo;
 
     protected PriceRule() {
     }
@@ -103,5 +113,21 @@ public class PriceRule {
 
     public void setLabel(String label) {
         this.label = label;
+    }
+
+    public LocalDate getEffectiveFrom() {
+        return effectiveFrom;
+    }
+
+    public void setEffectiveFrom(LocalDate effectiveFrom) {
+        this.effectiveFrom = effectiveFrom;
+    }
+
+    public LocalDate getEffectiveTo() {
+        return effectiveTo;
+    }
+
+    public void setEffectiveTo(LocalDate effectiveTo) {
+        this.effectiveTo = effectiveTo;
     }
 }

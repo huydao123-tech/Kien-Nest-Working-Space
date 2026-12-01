@@ -31,6 +31,24 @@ public class TokenService {
         this.clock = clock;
     }
 
+    /** FR-BOOK-07: token cho khách vãng lai đã tra cứu đúng một đơn, chỉ dùng được cho đơn đó. */
+    public IssuedToken issueGuest(Long bookingId, String displayName) {
+        Instant now = clock.instant();
+        Instant expiresAt = now.plus(properties.accessTokenTtl());
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer(properties.jwtIssuer())
+                .issuedAt(now)
+                .expiresAt(expiresAt)
+                .subject("guest:" + bookingId)
+                .claim("type", Actor.Type.GUEST.name())
+                .claim("bookingId", bookingId)
+                .claim("roles", List.of(Actor.GUEST_ROLE))
+                .claim("name", displayName)
+                .build();
+        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
+        return new IssuedToken(encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue(), expiresAt);
+    }
+
     public IssuedToken issue(Actor actor, String displayName, Long branchId) {
         Instant now = clock.instant();
         Instant expiresAt = now.plus(properties.accessTokenTtl());

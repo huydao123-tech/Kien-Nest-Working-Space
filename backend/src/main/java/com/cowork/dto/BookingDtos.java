@@ -3,8 +3,12 @@ package com.cowork.dto;
 import com.cowork.dataaccess.entity.Booking;
 import com.cowork.dataaccess.entity.BookingAddon;
 import com.cowork.dataaccess.entity.BookingCharge;
+import com.cowork.dataaccess.entity.SpaceResource;
+import com.cowork.dataaccess.enums.BookingChannel;
 import com.cowork.dataaccess.enums.BookingStatus;
 import com.cowork.dataaccess.enums.ChargeType;
+import com.cowork.dataaccess.enums.PaymentMethod;
+import com.cowork.dataaccess.enums.ResourceTypeCode;
 import com.cowork.dataaccess.valueobject.ContactInfo;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -68,7 +72,55 @@ public final class BookingDtos {
     public record RescheduleRequest(Long resourceId, @NotNull LocalDateTime startAt, @NotNull LocalDateTime endAt) {
     }
 
-    public record SettleRequest(@Min(1) long amount) {
+    /** FR-PAY-09: {@code method} bỏ trống = tiền mặt. */
+    public record SettleRequest(@Min(1) long amount, PaymentMethod method) {
+    }
+
+    /** UC08: báo giá gia hạn từ {@code fromAt} tới {@code toAt}. */
+    public record ExtensionQuote(LocalDateTime fromAt, LocalDateTime toAt, long amount, boolean available) {
+    }
+
+    /** Kiosk ở cửa chi nhánh quét mã. */
+    public record KioskRequest(@NotBlank String qrToken, @NotNull Long branchId) {
+    }
+
+    /** Màn hình ở cửa: chỉ đủ để báo khách, không có thông tin cá nhân. */
+    public record KioskResponse(String code, String resourceCode, BookingStatus status, LocalDateTime endAt, long outstandingAmount) {
+
+        public static KioskResponse from(Booking b) {
+            return new KioskResponse(b.getCode(), b.getResource().getCode(), b.getStatus(), b.getPeriod().endAt(),
+                    b.getOutstanding().amount());
+        }
+    }
+
+    /** FR-BOOK-01: để hệ thống tự gán một vị trí còn trống. */
+    public record AutoAssignRequest(@NotNull Long branchId,
+                                    @NotNull ResourceTypeCode type,
+                                    @NotNull LocalDateTime startAt,
+                                    @NotNull LocalDateTime endAt,
+                                    @Min(1) int partySize,
+                                    @Valid ContactRequest contact,
+                                    List<@Valid @NotNull AddonSelection> addons,
+                                    @Size(max = 30) String voucherCode,
+                                    boolean useMembership) {
+
+        public HoldBookingRequest toHold(Long resourceId) {
+            return new HoldBookingRequest(resourceId, startAt, endAt, partySize, contact, addons, voucherCode, useMembership);
+        }
+    }
+
+    /** FR-OPS-01: lễ tân tạo đơn tại quầy; {@code paymentMethod} CASH / POS = thu luôn, bỏ trống = chỉ giữ chỗ. */
+    public record WalkInRequest(@Valid @NotNull HoldBookingRequest booking, PaymentMethod paymentMethod, boolean checkInNow) {
+    }
+
+    /** FR-OPS-04: đổi chỗ cho đơn đang hiệu lực. {@code centerFault} = lỗi do trung tâm, miễn chênh lệch (BR-08). */
+    public record SwapRequest(@NotNull Long resourceId, boolean centerFault, @NotBlank @Size(max = 500) String reason) {
+    }
+
+    public record RelocateRequest(@NotNull Long resourceId) {
+    }
+
+    public record WifiResponse(String username, String password) {
     }
 
     public record QrRequest(@NotBlank String qrToken) {
@@ -102,7 +154,12 @@ public final class BookingDtos {
     }
 
     /** Bộ lọc danh sách đơn cho nhân viên; trường nào rỗng thì không lọc theo trường đó. {@code from}/{@code to} lọc theo giờ bắt đầu. */
-    public record BookingFilter(Long customerId, String phone, BookingStatus status, LocalDateTime from, LocalDateTime to) {
+    public record BookingFilter(Long customerId, String phone, BookingStatus status, LocalDateTime from, LocalDateTime to, String code,
+                                Long branchId) {
+
+        public BookingFilter(Long customerId, String phone, BookingStatus status, LocalDateTime from, LocalDateTime to) {
+            this(customerId, phone, status, from, to, null, null);
+        }
     }
 
     public record ChargeResponse(ChargeType type, long amount, LocalDateTime startAt, LocalDateTime endAt) {
@@ -125,7 +182,13 @@ public final class BookingDtos {
                                   String code,
                                   String qrToken,
                                   Long customerId,
+                                  String customerName,
+                                  String customerPhone,
                                   Long resourceId,
+                                  String resourceCode,
+                                  String resourceName,
+                                  ResourceTypeCode resourceType,
+                                  Long branchId,
                                   LocalDateTime startAt,
                                   LocalDateTime endAt,
                                   int partySize,
@@ -138,15 +201,20 @@ public final class BookingDtos {
                                   List<BookingAddonResponse> addons,
                                   LocalDateTime checkedInAt,
                                   LocalDateTime checkedOutAt,
-                                  PendingChangeResponse pendingChange) {
+                                  PendingChangeResponse pendingChange,
+                                  BookingChannel channel) {
 
+        /** Khách, vị trí, khu vực được nạp kèm bởi {@code BookingRepository.findById}. */
         public static BookingResponse from(Booking b) {
-            return new BookingResponse(b.getId(), b.getCode(), b.getQrToken(), b.getCustomer().getId(), b.getResource().getId(),
+            SpaceResource resource = b.getResource();
+            return new BookingResponse(b.getId(), b.getCode(), b.getQrToken(), b.getCustomer().getId(),
+                    b.getCustomer().getContact().fullName(), b.getCustomer().getContact().phone(), resource.getId(), resource.getCode(),
+                    resource.getName(), resource.getType(), resource.getZone() == null ? null : resource.getZone().getBranch().getId(),
                     b.getPeriod().startAt(), b.getPeriod().endAt(), b.getPartySize(), b.getStatus(), b.getHoldExpiresAt(),
                     b.getTotal().amount(), b.getPaid().amount(), b.getOutstanding().amount(),
                     b.getCharges().stream().map(ChargeResponse::from).toList(),
                     b.getAddons().stream().map(BookingAddonResponse::from).toList(),
-                    b.getCheckedInAt(), b.getCheckedOutAt(), PendingChangeResponse.from(b));
+                    b.getCheckedInAt(), b.getCheckedOutAt(), PendingChangeResponse.from(b), b.getChannel());
         }
     }
 
@@ -163,13 +231,14 @@ public final class BookingDtos {
                                  BookingStatus status,
                                  long totalAmount,
                                  long paidAmount,
-                                 LocalDateTime createdAt) {
+                                 LocalDateTime createdAt,
+                                 BookingChannel channel) {
 
         public static BookingSummary from(Booking b) {
             return new BookingSummary(b.getId(), b.getCode(), b.getCustomer().getId(), b.getCustomer().getContact().fullName(),
                     b.getCustomer().getContact().phone(), b.getResource().getId(), b.getResource().getCode(),
                     b.getPeriod().startAt(), b.getPeriod().endAt(), b.getStatus(), b.getTotal().amount(),
-                    b.getPaid().amount(), b.getCreatedAt());
+                    b.getPaid().amount(), b.getCreatedAt(), b.getChannel());
         }
     }
 

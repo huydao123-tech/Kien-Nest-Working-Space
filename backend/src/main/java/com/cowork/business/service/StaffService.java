@@ -16,7 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
 
 /** UC23: quản trị tài khoản nhân viên (chỉ ADMIN tạo / sửa / xóa; MANAGER được xem). */
 @Service
@@ -71,6 +73,9 @@ public class StaffService {
         if (self && (request.role() != member.getRole() || request.status() == StaffStatus.LOCKED)) {
             throw new DomainException("CANNOT_MODIFY_SELF", "Không thể tự đổi vai trò hoặc tự khóa tài khoản của mình");
         }
+        if (revokesTokens(member, request)) {
+            member.setTokensValidFrom(LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS));
+        }
         apply(member, request, email);
         if (request.status() != null) {
             member.setStatus(request.status());
@@ -85,6 +90,14 @@ public class StaffService {
         }
         staff.delete(get(id));
         staff.flush();
+    }
+
+    /** Đổi mật khẩu, vai trò, chi nhánh hoặc trạng thái thì token cũ (mang quyền cũ) phải hết hiệu lực ngay. */
+    private static boolean revokesTokens(Staff member, StaffRequest request) {
+        Long branchId = member.getBranch() == null ? null : member.getBranch().getId();
+        boolean newPassword = request.password() != null && !request.password().isBlank();
+        boolean newStatus = request.status() != null && request.status() != member.getStatus();
+        return newPassword || newStatus || request.role() != member.getRole() || !Objects.equals(branchId, request.branchId());
     }
 
     private void apply(Staff member, StaffRequest request, String email) {

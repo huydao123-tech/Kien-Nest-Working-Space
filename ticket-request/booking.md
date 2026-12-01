@@ -7,3 +7,6 @@ booking và filter theo khách
 # Prompt 2(close)
 viết tính năng đổi chỗ dat trước khi check-in còn thiếu trường hợp Khung đắt hơn thì phải bù thêm tiền, cho phép đổi vị trí / thời lượng. Chỉ cho đổi khi thời gian 
 đến lúc check-in >= 2 tiếng
+# Prompt 3(open)
+- hot desk cho hệ thống tự gán chỗ, 2 khách bấm cùng lúc thì không được trùng bàn, bàn bị người khác lấy mất thì thử bàn khác
+- nhân viên tìm đơn theo mã đơn BK...

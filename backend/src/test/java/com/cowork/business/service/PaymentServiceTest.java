@@ -3,6 +3,7 @@ package com.cowork.business.service;
 import com.cowork.business.exception.ConflictException;
 import com.cowork.business.exception.DomainException;
 import com.cowork.business.exception.NotFoundException;
+import com.cowork.config.PaymentProperties;
 import com.cowork.dataaccess.entity.Booking;
 import com.cowork.dataaccess.entity.BookingCharge;
 import com.cowork.dataaccess.entity.Payment;
@@ -10,8 +11,10 @@ import com.cowork.dataaccess.enums.BookingStatus;
 import com.cowork.dataaccess.enums.ChargeType;
 import com.cowork.dataaccess.enums.PaymentMethod;
 import com.cowork.dataaccess.enums.PaymentStatus;
-import com.cowork.dataaccess.integration.PaymentGateway;
 import com.cowork.dataaccess.integration.PaymentGateway.CheckoutSession;
+import com.cowork.dataaccess.integration.PaymentGateway.Transaction;
+import com.cowork.dataaccess.integration.PaymentGateway.TransactionState;
+import com.cowork.dataaccess.integration.PaymentGateway;
 import com.cowork.dataaccess.repository.PaymentRepository;
 import com.cowork.dataaccess.valueobject.Money;
 import com.cowork.dataaccess.valueobject.TimeRange;
@@ -20,7 +23,10 @@ import com.cowork.support.TestCaseLogRule;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -67,7 +73,9 @@ public class PaymentServiceTest {
         payments = mock(PaymentRepository.class);
         gateway = mock(PaymentGateway.class);
         bookingService = mock(BookingService.class);
-        service = new PaymentService(payments, gateway, bookingService, clock);
+        service = new PaymentService(payments, gateway, bookingService, mock(MembershipService.class),
+                new PaymentProperties(Duration.ofMinutes(15), Duration.ofMinutes(2), Duration.ofHours(24), 5, Duration.ofMinutes(5), Duration.ofMinutes(30)),
+                new TransactionTemplate(mock(PlatformTransactionManager.class)), clock);
 
         booking = new Booking();
         booking.setId(BOOKING_ID);
@@ -178,6 +186,7 @@ public class PaymentServiceTest {
     public void test_initiate_ConfirmedWithoutPendingChange_006() {
         // Đơn đã xác nhận, không còn gì phải trả.
         booking.setStatus(BookingStatus.CONFIRMED);
+        booking.setPaidAmount(TOTAL);
         log.input("bookingId = {}, method = {}", BOOKING_ID, PaymentMethod.VIETQR);
 
         ConflictException thrown = assertThrows(ConflictException.class, () -> service.initiate(BOOKING_ID, PaymentMethod.VIETQR));
@@ -351,6 +360,115 @@ public class PaymentServiceTest {
         p.setAmount(amount);
         p.setStatus(status);
         return p;
+    }
+
+    // ---------- gọi cổng ngoài transaction, đối soát (thanh-toan.md) ----------
+
+    // Viewpoint: VP9, VP8
+    @Test
+    public void test_initiate_GatewayErrorThenRetryUsesSameKey_018() {
+        // Cổng lỗi lần đầu: giao dịch nằm lại INITIATED; lần sau dùng lại đúng khóa chống trùng cũ.
+        booking.setStatus(BookingStatus.HELD);
+        Payment initiated = payment(1L, TOTAL, PaymentStatus.INITIATED);
+        initiated.setIdempotencyKey("100:key-cu");
+        when(payments.findByBookingId(BOOKING_ID)).thenReturn(List.of(initiated));
+        when(gateway.createCheckout(eq("100:key-cu"), any(), anyString(), any()))
+                .thenThrow(new IllegalStateException("timeout")).thenReturn(new CheckoutSession(TXN, "https://pay/1"));
+        log.input("bookingId = {}, method = {}", BOOKING_ID, PaymentMethod.VIETQR);
+
+        assertThrows(IllegalStateException.class, () -> service.initiate(BOOKING_ID, PaymentMethod.VIETQR));
+        PaymentStatus afterError = initiated.getStatus();
+        Payment payment = service.initiate(BOOKING_ID, PaymentMethod.VIETQR);
+
+        log.output("afterError = {}, status = {}, key = {}", afterError, payment.getStatus(), payment.getIdempotencyKey());
+        assertEquals(PaymentStatus.INITIATED, afterError);
+        assertEquals(PaymentStatus.PENDING, payment.getStatus());
+        assertEquals("100:key-cu", payment.getIdempotencyKey());
+    }
+
+    // Viewpoint: VP3
+    @Test
+    public void test_initiate_CashIsRejected_019() {
+        // Tiền mặt không đi qua cổng.
+        log.input("bookingId = {}, method = {}", BOOKING_ID, PaymentMethod.CASH);
+
+        DomainException thrown = assertThrows(DomainException.class, () -> service.initiate(BOOKING_ID, PaymentMethod.CASH));
+
+        log.output("code = {}", thrown.code());
+        assertEquals("INVALID_PAYMENT_METHOD", thrown.code());
+    }
+
+    // Viewpoint: VP3
+    @Test
+    public void test_reconcile_Paid_020() {
+        // Webhook mất nhưng cổng báo đã trả: áp dụng như webhook thành công.
+        Payment payment = unsettled();
+        when(gateway.query("key-1")).thenReturn(new Transaction(TransactionState.PAID, TXN, "https://pay/1", TOTAL));
+        log.input("paymentId = {}", 1L);
+
+        service.reconcile(1L);
+
+        log.output("status = {}", payment.getStatus());
+        assertEquals(PaymentStatus.SUCCEEDED, payment.getStatus());
+        verify(bookingService).onPaymentSucceeded(BOOKING_ID, Money.vnd(TOTAL));
+    }
+
+    // Viewpoint: VP3
+    @Test
+    public void test_reconcile_PaidWrongAmount_021() {
+        // Cổng báo số tiền khác: không tự xác nhận.
+        Payment payment = unsettled();
+        when(gateway.query("key-1")).thenReturn(new Transaction(TransactionState.PAID, TXN, "https://pay/1", TOTAL - 1));
+        log.input("paymentId = {}", 1L);
+
+        DomainException thrown = assertThrows(DomainException.class, () -> service.reconcile(1L));
+
+        log.output("code = {}, status = {}", thrown.code(), payment.getStatus());
+        assertEquals("AMOUNT_MISMATCH", thrown.code());
+        assertEquals(PaymentStatus.PENDING, payment.getStatus());
+    }
+
+    // Viewpoint: VP3
+    @Test
+    public void test_reconcile_StillPending_022() {
+        // Khách chưa trả: UNCONFIRMED, chờ lượt sau.
+        Payment payment = unsettled();
+        when(gateway.query("key-1")).thenReturn(new Transaction(TransactionState.PENDING, TXN, "https://pay/1", TOTAL));
+        log.input("paymentId = {}", 1L);
+
+        service.reconcile(1L);
+
+        log.output("status = {}", payment.getStatus());
+        assertEquals(PaymentStatus.UNCONFIRMED, payment.getStatus());
+    }
+
+    // Viewpoint: VP3
+    @Test
+    public void test_reconcile_UnknownBeforeAndAfterGiveUp_023() {
+        // Cổng không biết giao dịch: cận trong 24 giờ thì chờ; quá 24 giờ thì coi là thất bại.
+        Payment payment = unsettled();
+        when(gateway.query("key-1")).thenReturn(new Transaction(TransactionState.UNKNOWN, null, null, 0));
+        payment.setCreatedAt(NOW.minusHours(24));
+        log.input("paymentId = {}", 1L);
+
+        service.reconcile(1L);
+        PaymentStatus atLimit = payment.getStatus();
+        payment.setCreatedAt(NOW.minusHours(24).minusSeconds(1));
+        service.reconcile(1L);
+
+        log.output("atLimit = {}, after = {}", atLimit, payment.getStatus());
+        assertEquals(PaymentStatus.PENDING, atLimit);
+        assertEquals(PaymentStatus.FAILED, payment.getStatus());
+    }
+
+    private Payment unsettled() {
+        Payment payment = payment(1L, TOTAL, PaymentStatus.PENDING);
+        payment.setIdempotencyKey("key-1");
+        payment.setBooking(booking);
+        payment.setCreatedAt(NOW);
+        when(payments.findById(1L)).thenReturn(Optional.of(payment));
+        when(payments.findByIdForUpdate(1L)).thenReturn(Optional.of(payment));
+        return payment;
     }
 
     private Payment stored(PaymentStatus status) {

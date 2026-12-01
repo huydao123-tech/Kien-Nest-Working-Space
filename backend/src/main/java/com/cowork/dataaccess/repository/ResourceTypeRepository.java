@@ -1,7 +1,7 @@
 package com.cowork.dataaccess.repository;
 
-import com.cowork.dataaccess.enums.ResourceTypeCode;
 import com.cowork.dataaccess.entity.ResourceType;
+import com.cowork.dataaccess.enums.ResourceTypeCode;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;

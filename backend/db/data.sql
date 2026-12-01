@@ -13,7 +13,7 @@
 
 BEGIN;
 
-TRUNCATE otp_code, outbox_event, audit_log, notification_job, compensation, ticket_attachment, ticket,
+TRUNCATE wifi_credential, system_setting, holiday, maintenance_window, otp_code, outbox_event, audit_log, notification_job, compensation, ticket_attachment, ticket,
     invoice_line, invoice, refund, service_order_item, service_order, menu_item, menu_category,
     booking_addon, addon, voucher_redemption, voucher_resource_type, voucher,
     membership_usage, membership_pass, membership_plan_resource_type, membership_plan,
@@ -180,7 +180,7 @@ VALUES (1, 1, 100000, 'VIETQR', 'SUCCEEDED', '1:demo-payment-0001', 'SBX-DEMO-00
 
 
 -- #####################################################################
--- PHẦN 2 — CHỨC NĂNG SẼ LÀM SAU
+-- PHẦN 2 — CHỨC NĂNG LÀM THÊM
 -- #####################################################################
 
 -- ---------------------------------------------------------------------
@@ -334,26 +334,38 @@ VALUES (1, 1, '/uploads/tickets/1/dieu-hoa.jpg', '2026-10-06 09:21'),
 -- Đền bù cho sự cố điều hòa ở đơn 2: một đồ uống (lễ tân tự duyệt) và voucher 30 phút (quản lý duyệt)
 INSERT INTO compensation (id, booking_id, ticket_id, type, value, voucher_id, created_by, approved_by, created_at)
 VALUES (1, 2, 1, 'FREE_DRINK', 1, NULL, 3, NULL, '2026-10-06 09:55'),
-       (2, 2, 1, 'VOUCHER', 30, 3, 3, 2, '2026-10-06 10:00');
+       (2, 2, 1, 'FREE_MINUTES', 30, 3, 3, 2, '2026-10-06 10:00');
 
 -- ---------------------------------------------------------------------
 -- notification_job, audit_log, outbox_event
 -- ---------------------------------------------------------------------
-INSERT INTO notification_job (id, customer_id, booking_id, type, channel, send_at, status, attempts, sent_at, last_error)
-VALUES (1, 1, 1, 'BOOKING_CONFIRMED', 'SMS', '2026-10-04 20:03', 'SENT', 1, '2026-10-04 20:03', NULL),
-       (2, 1, 4, 'BOOKING_CONFIRMED', 'SMS', '2026-11-01 09:03', 'SENT', 1, '2026-11-01 09:03', NULL),
-       (3, 1, 4, 'CHECK_IN_REMINDER', 'SMS', '2026-12-07 13:45', 'SCHEDULED', 0, NULL, NULL),
-       (4, 4, 5, 'CHECK_IN_REMINDER', 'EMAIL', '2026-12-10 07:50', 'SCHEDULED', 0, NULL, NULL),
-       (5, 3, 3, 'REFUND', 'SMS', '2026-10-08 09:02', 'FAILED', 3, NULL, 'Nhà mạng từ chối: số điện thoại tạm khóa'),
-       (6, 2, 2, 'COMPENSATION', 'ZALO', '2026-10-06 10:00', 'SENT', 1, '2026-10-06 10:00', NULL);
+INSERT INTO notification_job (id, customer_id, booking_id, type, channel, message, send_at, status, attempts, sent_at, last_error)
+VALUES (1, 1, 1, 'BOOKING_CONFIRMED', 'SMS', 'Đặt chỗ thành công. Mã đơn BKHD2N5Q7R.', '2026-10-04 20:03', 'SENT', 1, '2026-10-04 20:03', NULL),
+       (2, 1, 4, 'BOOKING_CONFIRMED', 'SMS', 'Đặt chỗ thành công. Mã đơn BKFB7X3M5N.', '2026-11-01 09:03', 'SENT', 1, '2026-11-01 09:03', NULL),
+       (3, 1, 4, 'CHECK_IN_REMINDER', 'SMS', 'Nhắc lịch: đơn BKFB7X3M5N tại FB-01 bắt đầu lúc 14:00 07/12/2026.', '2026-12-07 13:30', 'SCHEDULED', 0, NULL, NULL),
+       (4, 4, 5, 'CHECK_IN_REMINDER', 'EMAIL', 'Nhắc lịch: đơn BKMR2C6V8S tại MR-01 bắt đầu lúc 08:00 10/12/2026.', '2026-12-10 07:30', 'SCHEDULED', 0, NULL, NULL),
+       (5, 3, 3, 'REFUND', 'SMS', 'Đã hoàn 200000 VND cho đơn BKFD4K9P2L.', '2026-10-08 09:02', 'FAILED', 5, NULL, 'Nhà mạng từ chối: số điện thoại tạm khóa'),
+       (6, 2, 2, 'COMPENSATION', 'ZALO', 'Bạn được tặng 30 phút miễn phí cho lần sau, mã XINLOI30.', '2026-10-06 10:00', 'SENT', 1, '2026-10-06 10:00', NULL);
 
 INSERT INTO audit_log (id, actor_id, action, entity_type, entity_id, before_data, after_data, reason, created_at)
 VALUES (1, 4, 'RESOURCE_MAINTENANCE', 'space_resource', 5,
         '{"status": "ACTIVE"}', '{"status": "MAINTENANCE"}', 'Cổng mạng hỏng, xem ticket 2', '2026-10-28 08:35'),
        (2, 2, 'COMPENSATION_APPROVED', 'compensation', 2,
-        NULL, '{"type": "VOUCHER", "value": 30, "voucherCode": "XINLOI30"}', 'Vượt hạn mức của lễ tân', '2026-10-06 10:00'),
+        NULL, '{"type": "FREE_MINUTES", "value": 30, "voucherCode": "XINLOI30"}', 'Vượt hạn mức của lễ tân', '2026-10-06 10:00'),
        (3, NULL, 'BOOKING_EXPIRED', 'booking', 8,
         '{"status": "HELD"}', '{"status": "EXPIRED"}', 'Job tự động: quá 10 phút giữ chỗ', '2026-10-20 08:10');
+
+-- ---------------------------------------------------------------------
+-- maintenance_window, holiday — FR-ADM-02, FR-ADM-03
+-- ---------------------------------------------------------------------
+INSERT INTO maintenance_window (id, resource_id, start_at, end_at, reason, created_by, created_at)
+VALUES (1, 8, '2026-12-21 08:00', '2026-12-21 12:00', 'Thay mặt bàn', 4, '2026-11-20 09:00');
+
+INSERT INTO holiday (id, holiday_date, name)
+VALUES (1, '2027-01-01', 'Tết Dương lịch'),
+       (2, '2027-04-30', 'Ngày Giải phóng miền Nam'),
+       (3, '2027-05-01', 'Quốc tế Lao động'),
+       (4, '2027-09-02', 'Quốc khánh');
 
 INSERT INTO outbox_event (id, aggregate_type, aggregate_id, event_type, payload, created_at, published_at)
 VALUES (1, 'booking', 4, 'BookingConfirmed', '{"bookingId": 4, "code": "BKFB7X3M5N", "customerId": 1}', '2026-11-01 09:03', '2026-11-01 09:03'),

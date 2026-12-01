@@ -134,10 +134,14 @@ public class BookingServiceTest {
         memberships = mock(MembershipService.class);
         refunds = mock(RefundService.class);
         windowPolicy = mock(BookingWindowPolicy.class);
+        InvoiceService invoices = mock(InvoiceService.class);
+        AccessService access = mock(AccessService.class);
+        ServiceOrderService serviceOrders = mock(ServiceOrderService.class);
+        when(refunds.relocateWindow()).thenReturn(Duration.ofMinutes(30));
         BookingProperties properties = new BookingProperties(Duration.ofMinutes(10), Duration.ofMinutes(15),
                 Duration.ofMinutes(5), Duration.ofHours(1), Duration.ofHours(2), Duration.ofMinutes(30), 50);
         service = new BookingService(bookings, resources, resourceService, pricing, customers, notifications, addons,
-                vouchers, memberships, refunds, clock, properties, windowPolicy);
+                vouchers, memberships, refunds, invoices, access, serviceOrders, clock, properties, windowPolicy);
 
         branch = new Branch();
         branch.setId(1L);
@@ -721,7 +725,7 @@ public class BookingServiceTest {
     // Viewpoint: VP3
     @Test
     public void test_onPaymentSucceeded_ExpiredSlotTaken_038() {
-        // Chỗ đã bị người khác đặt: chờ hoàn tiền.
+        // Chỗ đã bị người khác đặt: chờ hoàn tiền, khách được chọn chỗ tương đương trước khi tự hoàn (BR-11).
         Booking booking = bookingIn(BookingStatus.EXPIRED);
         when(bookings.existsOccupying(RESOURCE_ID, booking.getPeriod(), BOOKING_ID)).thenReturn(true);
         Money paid = Money.vnd(RENTAL);
@@ -732,7 +736,8 @@ public class BookingServiceTest {
         log.output("status = {}, paidAmount = {}", booking.getStatus(), booking.getPaidAmount());
         assertEquals(BookingStatus.REFUND_PENDING, booking.getStatus());
         assertEquals(RENTAL, booking.getPaidAmount());
-        verify(notifications).refundAfterLatePayment(booking, paid);
+        verify(refunds).request(booking, paid, RefundService.LATE_PAYMENT, NOW);
+        verify(notifications).relocationOffered(booking, paid, NOW.plusMinutes(30));
         verify(notifications, never()).bookingConfirmed(any());
     }
 
@@ -1658,7 +1663,7 @@ public class BookingServiceTest {
         clock.set(now);
         log.input("qrToken = {}", QR_TOKEN);
 
-        Booking result = service.checkIn(QR_TOKEN);
+        Booking result = service.checkIn(QR_TOKEN, (Long) null);
 
         log.output("status = {}, checkedInAt = {}", result.getStatus(), result.getCheckedInAt());
         assertEquals(BookingStatus.CHECKED_IN, booking.getStatus());
@@ -1673,7 +1678,7 @@ public class BookingServiceTest {
         clock.set(START.minusMinutes(15).minusSeconds(1));
         log.input("qrToken = {}", QR_TOKEN);
 
-        DomainException thrown = assertThrows(DomainException.class, () -> service.checkIn(QR_TOKEN));
+        DomainException thrown = assertThrows(DomainException.class, () -> service.checkIn(QR_TOKEN, (Long) null));
 
         log.output("code = {}, status = {}", thrown.code(), booking.getStatus());
         assertEquals("CHECK_IN_TOO_EARLY", thrown.code());
@@ -1688,7 +1693,7 @@ public class BookingServiceTest {
         clock.set(START.plusHours(1));
         log.input("qrToken = {}", QR_TOKEN);
 
-        service.checkIn(QR_TOKEN);
+        service.checkIn(QR_TOKEN, (Long) null);
 
         log.output("status = {}", booking.getStatus());
         assertEquals(BookingStatus.CHECKED_IN, booking.getStatus());
@@ -1702,7 +1707,7 @@ public class BookingServiceTest {
         clock.set(END.minusSeconds(1));
         log.input("qrToken = {}", QR_TOKEN);
 
-        service.checkIn(QR_TOKEN);
+        service.checkIn(QR_TOKEN, (Long) null);
 
         log.output("status = {}", booking.getStatus());
         assertEquals(BookingStatus.CHECKED_IN, booking.getStatus());
@@ -1716,7 +1721,7 @@ public class BookingServiceTest {
         clock.set(END);
         log.input("qrToken = {}", QR_TOKEN);
 
-        DomainException thrown = assertThrows(DomainException.class, () -> service.checkIn(QR_TOKEN));
+        DomainException thrown = assertThrows(DomainException.class, () -> service.checkIn(QR_TOKEN, (Long) null));
 
         log.output("code = {}", thrown.code());
         assertEquals("CHECK_IN_TOO_LATE", thrown.code());
@@ -1730,7 +1735,7 @@ public class BookingServiceTest {
         clock.set(START);
         log.input("qrToken = {}", QR_TOKEN);
 
-        DomainException thrown = assertThrows(DomainException.class, () -> service.checkIn(QR_TOKEN));
+        DomainException thrown = assertThrows(DomainException.class, () -> service.checkIn(QR_TOKEN, (Long) null));
 
         log.output("code = {}", thrown.code());
         assertEquals("INVALID_BOOKING_STATE", thrown.code());
@@ -1743,7 +1748,7 @@ public class BookingServiceTest {
         String qrToken = null;
         log.input("qrToken = {}", qrToken);
 
-        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.checkIn(qrToken));
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.checkIn(qrToken, (Long) null));
 
         log.output("code = {}", thrown.code());
         assertEquals("NOT_FOUND", thrown.code());
@@ -1755,7 +1760,7 @@ public class BookingServiceTest {
         // Mã QR rỗng.
         log.input("qrToken = {}", "");
 
-        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.checkIn(""));
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.checkIn("", (Long) null));
 
         log.output("code = {}", thrown.code());
         assertEquals("NOT_FOUND", thrown.code());
@@ -1769,7 +1774,7 @@ public class BookingServiceTest {
         clock.set(START);
         log.input("qrToken = {}", TEXT_1_BYTE);
 
-        service.checkIn(TEXT_1_BYTE);
+        service.checkIn(TEXT_1_BYTE, (Long) null);
 
         log.output("status = {}", booking.getStatus());
         assertEquals(BookingStatus.CHECKED_IN, booking.getStatus());
@@ -1783,7 +1788,7 @@ public class BookingServiceTest {
         clock.set(START);
         log.input("qrToken = {}", TEXT_2_BYTE);
 
-        service.checkIn(TEXT_2_BYTE);
+        service.checkIn(TEXT_2_BYTE, (Long) null);
 
         log.output("status = {}", booking.getStatus());
         assertEquals(BookingStatus.CHECKED_IN, booking.getStatus());
@@ -1797,7 +1802,7 @@ public class BookingServiceTest {
         clock.set(START);
         log.input("qrToken = {}", TEXT_3_BYTE);
 
-        service.checkIn(TEXT_3_BYTE);
+        service.checkIn(TEXT_3_BYTE, (Long) null);
 
         log.output("status = {}", booking.getStatus());
         assertEquals(BookingStatus.CHECKED_IN, booking.getStatus());
@@ -1815,7 +1820,7 @@ public class BookingServiceTest {
         LocalDateTime newEnd = END.plusHours(1);
         log.input("bookingId = {}, newEndAt = {}", BOOKING_ID, newEnd);
 
-        Booking result = service.extend(BOOKING_ID, newEnd);
+        Booking result = service.extend(BOOKING_ID, newEnd, STAFF);
 
         log.output("endAt = {}, extension = {}, status = {}", result.getPeriod().endAt(), result.sumOf(ChargeType.EXTENSION), result.getStatus());
         assertEquals(newEnd, result.getPeriod().endAt());
@@ -1832,7 +1837,7 @@ public class BookingServiceTest {
         LocalDateTime newEnd = END.plusSeconds(1);
         log.input("bookingId = {}, newEndAt = {}", BOOKING_ID, newEnd);
 
-        service.extend(BOOKING_ID, newEnd);
+        service.extend(BOOKING_ID, newEnd, STAFF);
 
         log.output("endAt = {}", booking.getPeriod().endAt());
         assertEquals(newEnd, booking.getPeriod().endAt());
@@ -1845,7 +1850,7 @@ public class BookingServiceTest {
         bookingIn(BookingStatus.CHECKED_IN);
         log.input("bookingId = {}, newEndAt = {}", BOOKING_ID, END);
 
-        DomainException thrown = assertThrows(DomainException.class, () -> service.extend(BOOKING_ID, END));
+        DomainException thrown = assertThrows(DomainException.class, () -> service.extend(BOOKING_ID, END, STAFF));
 
         log.output("code = {}", thrown.code());
         assertEquals("INVALID_EXTENSION", thrown.code());
@@ -1859,7 +1864,7 @@ public class BookingServiceTest {
         LocalDateTime newEnd = END.minusMinutes(1);
         log.input("bookingId = {}, newEndAt = {}", BOOKING_ID, newEnd);
 
-        DomainException thrown = assertThrows(DomainException.class, () -> service.extend(BOOKING_ID, newEnd));
+        DomainException thrown = assertThrows(DomainException.class, () -> service.extend(BOOKING_ID, newEnd, STAFF));
 
         log.output("code = {}", thrown.code());
         assertEquals("INVALID_EXTENSION", thrown.code());
@@ -1873,7 +1878,7 @@ public class BookingServiceTest {
         LocalDateTime newEnd = null;
         log.input("bookingId = {}, newEndAt = {}", BOOKING_ID, newEnd);
 
-        DomainException thrown = assertThrows(DomainException.class, () -> service.extend(BOOKING_ID, newEnd));
+        DomainException thrown = assertThrows(DomainException.class, () -> service.extend(BOOKING_ID, newEnd, STAFF));
 
         log.output("code = {}", thrown.code());
         assertEquals("INVALID_EXTENSION", thrown.code());
@@ -1888,7 +1893,7 @@ public class BookingServiceTest {
         when(bookings.existsOccupying(RESOURCE_ID, new TimeRange(END, newEnd), BOOKING_ID)).thenReturn(true);
         log.input("bookingId = {}, newEndAt = {}", BOOKING_ID, newEnd);
 
-        ConflictException thrown = assertThrows(ConflictException.class, () -> service.extend(BOOKING_ID, newEnd));
+        ConflictException thrown = assertThrows(ConflictException.class, () -> service.extend(BOOKING_ID, newEnd, STAFF));
 
         log.output("code = {}, endAt = {}", thrown.code(), booking.getPeriod().endAt());
         assertEquals("EXTENSION_UNAVAILABLE", thrown.code());
@@ -1905,7 +1910,7 @@ public class BookingServiceTest {
         LocalDateTime newEnd = now.plusSeconds(1);
         log.input("bookingId = {}, newEndAt = {}", BOOKING_ID, newEnd);
 
-        service.extend(BOOKING_ID, newEnd);
+        service.extend(BOOKING_ID, newEnd, STAFF);
 
         log.output("status = {}", booking.getStatus());
         assertEquals(BookingStatus.CHECKED_IN, booking.getStatus());
@@ -1920,7 +1925,7 @@ public class BookingServiceTest {
         clock.set(now);
         log.input("bookingId = {}, newEndAt = {}", BOOKING_ID, now);
 
-        service.extend(BOOKING_ID, now);
+        service.extend(BOOKING_ID, now, STAFF);
 
         log.output("status = {}, endAt = {}", booking.getStatus(), booking.getPeriod().endAt());
         assertEquals(BookingStatus.OVERSTAY, booking.getStatus());
@@ -1936,7 +1941,7 @@ public class BookingServiceTest {
         LocalDateTime newEnd = END.plusMinutes(10);
         log.input("bookingId = {}, newEndAt = {}", BOOKING_ID, newEnd);
 
-        service.extend(BOOKING_ID, newEnd);
+        service.extend(BOOKING_ID, newEnd, STAFF);
 
         log.output("status = {}", booking.getStatus());
         assertEquals(BookingStatus.OVERSTAY, booking.getStatus());
@@ -1950,7 +1955,7 @@ public class BookingServiceTest {
         LocalDateTime newEnd = END.plusHours(1);
         log.input("bookingId = {}, newEndAt = {}", BOOKING_ID, newEnd);
 
-        DomainException thrown = assertThrows(DomainException.class, () -> service.extend(BOOKING_ID, newEnd));
+        DomainException thrown = assertThrows(DomainException.class, () -> service.extend(BOOKING_ID, newEnd, STAFF));
 
         log.output("code = {}", thrown.code());
         assertEquals("INVALID_BOOKING_STATE", thrown.code());
@@ -1963,7 +1968,7 @@ public class BookingServiceTest {
         LocalDateTime newEnd = END.plusHours(1);
         log.input("bookingId = {}, newEndAt = {}", BOOKING_ID, newEnd);
 
-        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.extend(BOOKING_ID, newEnd));
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.extend(BOOKING_ID, newEnd, STAFF));
 
         log.output("code = {}", thrown.code());
         assertEquals("NOT_FOUND", thrown.code());
@@ -1979,7 +1984,7 @@ public class BookingServiceTest {
         clock.set(END);
         log.input("qrToken = {}", QR_TOKEN);
 
-        Booking result = service.checkOut(QR_TOKEN);
+        Booking result = service.checkOut(QR_TOKEN, (Long) null);
 
         log.output("status = {}, checkedOutAt = {}", result.getStatus(), result.getCheckedOutAt());
         assertEquals(BookingStatus.COMPLETED, booking.getStatus());
@@ -1995,7 +2000,7 @@ public class BookingServiceTest {
         clock.set(END.plusMinutes(5));
         log.input("qrToken = {}", QR_TOKEN);
 
-        service.checkOut(QR_TOKEN);
+        service.checkOut(QR_TOKEN, (Long) null);
 
         log.output("status = {}, surcharge = {}", booking.getStatus(), booking.sumOf(ChargeType.OVERSTAY_SURCHARGE));
         assertEquals(BookingStatus.COMPLETED, booking.getStatus());
@@ -2012,7 +2017,7 @@ public class BookingServiceTest {
         when(pricing.overstaySurcharge(ResourceTypeCode.HOT_DESK, new TimeRange(END, now))).thenReturn(Money.vnd(50_000));
         log.input("qrToken = {}", QR_TOKEN);
 
-        service.checkOut(QR_TOKEN);
+        service.checkOut(QR_TOKEN, (Long) null);
 
         log.output("status = {}, surcharge = {}, outstanding = {}", booking.getStatus(), booking.sumOf(ChargeType.OVERSTAY_SURCHARGE), booking.getOutstanding());
         assertEquals(BookingStatus.CHECKED_OUT, booking.getStatus());
@@ -2029,7 +2034,7 @@ public class BookingServiceTest {
         when(pricing.overstaySurcharge(any(), any())).thenReturn(Money.ZERO);
         log.input("qrToken = {}", QR_TOKEN);
 
-        service.checkOut(QR_TOKEN);
+        service.checkOut(QR_TOKEN, (Long) null);
 
         log.output("status = {}, chargeCount = {}", booking.getStatus(), booking.getCharges().size());
         assertEquals(BookingStatus.COMPLETED, booking.getStatus());
@@ -2045,7 +2050,7 @@ public class BookingServiceTest {
         clock.set(END);
         log.input("qrToken = {}", QR_TOKEN);
 
-        service.checkOut(QR_TOKEN);
+        service.checkOut(QR_TOKEN, (Long) null);
 
         log.output("status = {}, outstanding = {}", booking.getStatus(), booking.getOutstanding());
         assertEquals(BookingStatus.CHECKED_OUT, booking.getStatus());
@@ -2060,7 +2065,7 @@ public class BookingServiceTest {
         clock.set(END.plusMinutes(5));
         log.input("qrToken = {}", QR_TOKEN);
 
-        service.checkOut(QR_TOKEN);
+        service.checkOut(QR_TOKEN, (Long) null);
 
         log.output("status = {}", booking.getStatus());
         assertEquals(BookingStatus.COMPLETED, booking.getStatus());
@@ -2073,7 +2078,7 @@ public class BookingServiceTest {
         bookingIn(BookingStatus.CONFIRMED);
         log.input("qrToken = {}", QR_TOKEN);
 
-        DomainException thrown = assertThrows(DomainException.class, () -> service.checkOut(QR_TOKEN));
+        DomainException thrown = assertThrows(DomainException.class, () -> service.checkOut(QR_TOKEN, (Long) null));
 
         log.output("code = {}", thrown.code());
         assertEquals("INVALID_BOOKING_STATE", thrown.code());
@@ -2086,7 +2091,7 @@ public class BookingServiceTest {
         String qrToken = null;
         log.input("qrToken = {}", qrToken);
 
-        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.checkOut(qrToken));
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.checkOut(qrToken, (Long) null));
 
         log.output("code = {}", thrown.code());
         assertEquals("NOT_FOUND", thrown.code());
@@ -2098,7 +2103,7 @@ public class BookingServiceTest {
         // Mã QR rỗng.
         log.input("qrToken = {}", "");
 
-        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.checkOut(""));
+        NotFoundException thrown = assertThrows(NotFoundException.class, () -> service.checkOut("", (Long) null));
 
         log.output("code = {}", thrown.code());
         assertEquals("NOT_FOUND", thrown.code());
@@ -2114,7 +2119,7 @@ public class BookingServiceTest {
         clock.set(END);
         log.input("qrToken = {}", TEXT_1_BYTE);
 
-        service.checkOut(TEXT_1_BYTE);
+        service.checkOut(TEXT_1_BYTE, (Long) null);
 
         log.output("status = {}", booking.getStatus());
         assertEquals(BookingStatus.COMPLETED, booking.getStatus());
@@ -2130,7 +2135,7 @@ public class BookingServiceTest {
         clock.set(END);
         log.input("qrToken = {}", TEXT_2_BYTE);
 
-        service.checkOut(TEXT_2_BYTE);
+        service.checkOut(TEXT_2_BYTE, (Long) null);
 
         log.output("status = {}", booking.getStatus());
         assertEquals(BookingStatus.COMPLETED, booking.getStatus());
@@ -2146,7 +2151,7 @@ public class BookingServiceTest {
         clock.set(END);
         log.input("qrToken = {}", TEXT_3_BYTE);
 
-        service.checkOut(TEXT_3_BYTE);
+        service.checkOut(TEXT_3_BYTE, (Long) null);
 
         log.output("status = {}", booking.getStatus());
         assertEquals(BookingStatus.COMPLETED, booking.getStatus());
@@ -2229,8 +2234,8 @@ public class BookingServiceTest {
     // Viewpoint: VP3
     @Test
     public void test_settleOutstanding_InvalidState_119() {
-        // Đơn chưa check-out.
-        bookingIn(BookingStatus.CHECKED_IN);
+        // Đơn đang giữ chỗ chưa có khoản phát sinh.
+        bookingIn(BookingStatus.HELD);
         Money amount = Money.vnd(50_000);
         log.input("bookingId = {}, amount = {}", BOOKING_ID, amount);
 

@@ -17,7 +17,10 @@ import jakarta.persistence.Table;
 
 import java.time.LocalDateTime;
 
-/** Lịch thông báo gửi cho khách hàng. Bảng: {@code notification_job}. */
+/**
+ * Hàng đợi thông báo (transactional outbox): service ghi dòng SCHEDULED cùng transaction với nghiệp vụ,
+ * job đọc ra và gửi sau khi commit. Bảng: {@code notification_job}.
+ */
 @Entity
 @Table(name = "notification_job")
 public class NotificationJob {
@@ -26,9 +29,15 @@ public class NotificationJob {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "customer_id", nullable = false)
+    /** Người nhận là khách; rỗng khi là tin nội bộ cho nhân viên. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "customer_id")
     private Customer customer;
+
+    /** Người nhận là nhân viên (cảnh báo nội bộ). */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "staff_id")
+    private Staff staff;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "booking_id")
@@ -58,6 +67,14 @@ public class NotificationJob {
     @Column(name = "last_error", length = 500)
     private String lastError;
 
+    /** Nội dung chốt lúc ghi. Rỗng ở dữ liệu cũ. */
+    @Column(length = 1000)
+    private String message;
+
+    /** Lần thử lại kế tiếp; rỗng = chưa thử lần nào, tới {@code sendAt} thì gửi. */
+    @Column(name = "next_attempt_at")
+    private LocalDateTime nextAttemptAt;
+
     public NotificationJob() {
     }
 
@@ -85,6 +102,14 @@ public class NotificationJob {
 
     public void setCustomer(Customer customer) {
         this.customer = customer;
+    }
+
+    public Staff getStaff() {
+        return staff;
+    }
+
+    public void setStaff(Staff staff) {
+        this.staff = staff;
     }
 
     public Booking getBooking() {
@@ -149,6 +174,22 @@ public class NotificationJob {
 
     public void setLastError(String lastError) {
         this.lastError = lastError;
+    }
+
+    public String getMessage() {
+        return message;
+    }
+
+    public void setMessage(String message) {
+        this.message = message;
+    }
+
+    public LocalDateTime getNextAttemptAt() {
+        return nextAttemptAt;
+    }
+
+    public void setNextAttemptAt(LocalDateTime nextAttemptAt) {
+        this.nextAttemptAt = nextAttemptAt;
     }
 }
 

@@ -1,6 +1,10 @@
 spring:
   application:
     name: cowork-booking
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   # Kết nối PostgreSQL. Database tạo trong pgAdmin; user cowork do db/schema.sql tạo.
   # Đổi tên database / user thì sửa 3 dòng dưới, hoặc ghi đè bằng biến môi trường DB_URL, DB_USERNAME, DB_PASSWORD.
   datasource:
@@ -39,6 +43,12 @@ booking:
     no-show-delay-ms: 60000
     # FR-NOTI-03: quét cảnh báo sắp hết giờ 30 giây/lần để tin lệch không quá 1 phút (NFR-07)
     end-warning-delay-ms: 30000
+    # Outbox thông báo, đối soát, hoàn tiền, màn hình vận hành (NFR-04: ≤ 3 giây)
+    notification-delay-ms: 5000
+    reconcile-delay-ms: 60000
+    refund-delay-ms: 60000
+    ops-stream-delay-ms: 2000
+    settings-refresh-delay-ms: 30000
 
 # BR-03, BR-06 trong SRS
 pricing:
@@ -54,7 +64,27 @@ auth:
   otp-max-attempts: 5
   otp-resend-cooldown: 60s
 
+# Hàng đợi thông báo (ticket notification.md Prompt 2)
+notification:
+  reminder-before: 30m
+  max-attempts: 5
+  attempts-per-channel: 2
+  retry-delay: 30s
+  batch-size: 50
+
+# Ảnh đính kèm ticket (FR-SVC-02)
+upload:
+  directory: ${UPLOAD_DIR:./uploads}
+  max-files-per-ticket: 5
+
 payment:
+  # Đối soát và hoàn tiền (ticket thanh-toan.md)
+  extra-payment-ttl: 15m
+  reconcile-after: 2m
+  reconcile-give-up: 24h
+  refund-max-attempts: 5
+  refund-stuck-after: 5m
+  relocate-window: 30m
   webhook-secret: ${PAYMENT_WEBHOOK_SECRET:dev-only-webhook-secret}
   sandbox:
     enabled: true

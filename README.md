@@ -29,7 +29,7 @@ Một co-working space cho khách thuê chỗ ngồi theo giờ. Hệ thống gi
 
 Điều quan trọng nhất hệ thống phải bảo đảm: **một chỗ, trong một khung giờ, chỉ thuộc về đúng một khách** (không bao giờ bị đặt trùng).
 
-Hiện tại mới có **backend** (phần máy chủ, cung cấp API), **chưa có giao diện**. Đã làm khoảng **30%** chức năng — xem [mục 10](#10-việc-cần-làm-tiếp-theo).
+Dự án có **backend** (Java, cung cấp API) và **frontend** (React, trong thư mục `frontend/`). Đã xong 73/76 yêu cầu — xem [checklist-use-case.md](checklist-use-case.md) và [mục 10](#10-việc-cần-làm-tiếp-theo).
 
 ## 2. Trong thư mục có gì?
 
@@ -42,6 +42,7 @@ kien nest/
 │   ├── use-cases.md             ← 26 use case (UC01–UC26), mỗi cái mô tả từng bước người dùng làm gì
 │   ├── diagrams.md              ← sơ đồ: context, swimlane, state (vòng đời đơn đặt chỗ...)
 │   └── database.md              ← thiết kế database: ERD, từng bảng, ràng buộc, các bảng sẽ làm sau
+├── frontend/                    ← giao diện web (React + Vite + TypeScript)
 └── backend/                     ← toàn bộ mã nguồn Java
     ├── pom.xml                  ← khai báo thư viện, phiên bản Java (giống package.json bên Node)
     ├── README.md                ← tài liệu kỹ thuật ngắn gọn cho dev đã quen
@@ -104,7 +105,7 @@ Kết quả đúng là dòng cuối có `Tests run: 23, Failures: 0, Errors: 0` 
 
 ### 4.2. Tạo database và bảng trong pgAdmin 4
 
-Ứng dụng **không tự tạo bảng**. Bạn tạo database trong pgAdmin 4, rồi chạy file [backend/db/schema.sql](backend/db/schema.sql) để có đủ bảng. Database có **36 bảng** (danh sách ở [docs/database.md mục 2](docs/database.md#2-danh-sách-bảng)):
+Ứng dụng **không tự tạo bảng**. Bạn tạo database trong pgAdmin 4, rồi chạy file [backend/db/schema.sql](backend/db/schema.sql) để có đủ bảng. Database có **40 bảng** (danh sách ở [docs/database.md mục 2](docs/database.md#2-danh-sách-bảng)):
 - **10 bảng Phần 1** — code đang dùng.
 - **25 bảng Phần 2** — cho các chức năng làm sau.
 
@@ -119,13 +120,13 @@ Kết quả đúng là dòng cuối có `Tests run: 23, Failures: 0, Errors: 0` 
 4. Tab *Messages* báo `Query returned successfully` là xong.
 
 File này làm 3 việc:
-- Tạo 36 bảng và thêm sẵn 5 dòng vào bảng danh mục `resource_type`.
+- Tạo 40 bảng và thêm sẵn 5 dòng vào bảng danh mục `resource_type`.
 - Tạo user **`cowork`** (mật khẩu `cowork`) — tài khoản riêng mà ứng dụng dùng để kết nối, không dùng tài khoản quản trị `postgres`.
 - Cấp cho `cowork` quyền đọc/ghi dữ liệu trên mọi bảng, nhưng không cho xóa bảng hay sửa cấu trúc bảng.
 
 Cả file chạy như một khối: có lỗi thì không bảng nào được tạo, sửa xong chạy lại. Chạy lại nhiều lần cũng không sao — bảng đã có thì bỏ qua.
 
-**Bước D — Kiểm tra.** Chuột phải *working-space → Schemas → public → Tables* → *Refresh*: phải thấy 36 bảng. Chuột phải *Login/Group Roles* → *Refresh*: phải thấy `cowork`.
+**Bước D — Kiểm tra.** Chuột phải *working-space → Schemas → public → Tables* → *Refresh*: phải thấy 40 bảng. Chuột phải *Login/Group Roles* → *Refresh*: phải thấy `cowork`.
 
 > **Muốn tự tạo từng bảng bằng giao diện?** Chuột phải *Tables* → *Create → Table…*, nhập theo đúng tên cột / kiểu trong [docs/database.md mục 4](docs/database.md#4-chi-tiết-phần-1-), tạo theo đúng thứ tự đánh số trong `schema.sql` (bảng sau có khóa ngoại trỏ tới bảng trước). Riêng ràng buộc `EXCLUDE` nên tạo bằng SQL vì giao diện khó nhập. Xong thì vẫn chạy **Phần 3** ở cuối `schema.sql` để tạo user `cowork` và cấp quyền.
 
@@ -175,6 +176,18 @@ Trong IntelliJ: mở file `CoworkBookingApplication.java` → bấm nút ▶ xan
 ```bash
 mvn spring-boot:run -Dspring-boot.run.profiles=h2
 ```
+
+**Giao diện.** Cần Node.js 20 trở lên. Build một lần rồi chạy backend, mở http://localhost:8080:
+
+```bash
+cd frontend
+npm install
+npm run build
+```
+
+Đang sửa giao diện thì chạy riêng `npm run dev` (http://localhost:5173, tự gọi backend ở cổng 8080). Trang nhân viên: `#/nhan-vien`, máy quét ở cửa: `#/kiosk`.
+
+**Database cũ (36 bảng)** thì chạy `backend/db/upgrade-hoan-thien.sql` trong pgAdmin bằng `postgres` trước khi mở ứng dụng, nếu không ứng dụng báo `Schema-validation`.
 
 ### 4.5. Xem dữ liệu trong pgAdmin
 
@@ -300,7 +313,7 @@ com.cowork
 │   └── exception/            lỗi nghiệp vụ (DomainException, ConflictException, NotFoundException)
 ├── dataaccess/            ③ TẦNG TRUY CẬP DỮ LIỆU — làm việc với database và nguồn dữ liệu ngoài
 │   ├── repository/           mỗi bảng 1 file: BookingRepository extends JpaRepository...
-│   ├── entity/               36 entity, mỗi bảng 1 class trùng tên bảng: Booking, SpaceResource, OtpCode...
+│   ├── entity/               40 entity, mỗi bảng 1 class trùng tên bảng: Booking, SpaceResource, OtpCode...
 │   ├── enums/                enum trạng thái / loại: BookingStatus, PaymentStatus, ResourceTypeCode...
 │   ├── valueobject/          kiểu giá trị: Money, TimeRange, ContactInfo
 │   └── integration/          hệ thống ngoài: cổng thanh toán, gửi SMS, chữ ký webhook
@@ -494,33 +507,21 @@ Ví dụ làm voucher (UC05) cần các bảng `voucher`, `voucher_resource_type
 - Mỗi integration test dùng **ngày và vị trí riêng** (các test dùng chung một database). Đang dùng: 02/11 `MR-02`, 03/11 `HD-01`, 04/11 `HD-03`, 05/11 `HD-02`, 06/11 `FB-02`, 09/11 `FB-01` + `HD-06` (tìm chỗ trống), 10/11 `HD-04` (đăng nhập), 11/11 `MR-01` + `EV-01` (add-on), 12/11 `MR-02` (voucher, hủy), 13/11 `HD-05`, `FD-01`, `FD-02`, `FD-03` (membership, đơn của tôi, đổi giờ), 16/11 `FD-02`, `FD-03` (đổi chỗ chờ trả phần chênh), 17/11 `HD-01`, `HD-02`, `HD-03` (no-show, cảnh báo hết giờ, quá giờ, hoàn tiền xong), 18/11 `HD-04` (bảo trì — mở lại cuối test). Add-on tính tồn kho theo cả chi nhánh nên test có add-on phải dùng ngày riêng cho cả chi nhánh. Integration test gọi API cần quyền thì lấy token bằng `receptionistAuth()`, `managerAuth()`... trong `IntegrationTest` (mật khẩu nhân viên mẫu `Cowork@123`, mã OTP trong test luôn `123456`).
 - **Đổi cấu hình** (thời gian giữ chỗ, giá...) trong `application.yml`, không sửa số cứng trong code.
 
+Đợt hoàn thiện dùng các ngày 11/01/2027 (`OutboxIntegrationTest`), 12/01/2027 (`PaymentRecoveryIntegrationTest`), 13/01/2027 (`StayIntegrationTest`), 14/01/2027 (`FrontDeskIntegrationTest`), 18–20/01/2027 (`ManagementIntegrationTest`).
+
 ## 10. Việc cần làm tiếp theo
 
 Xếp theo thứ tự nên làm. Đánh dấu `[x]` khi xong.
 
-**Ưu tiên cao — cần trước khi có người dùng thật**
-- [x] Chuyển sang PostgreSQL, có exclusion constraint chống trùng chỗ (bảng tạo tay trong pgAdmin).
-- [ ] Cân nhắc dùng công cụ migration (Flyway/Liquibase) khi có nhiều người cùng làm hoặc có server production, để mọi máy luôn có cùng cấu trúc bảng.
-- [ ] **Integration test chạy trên PostgreSQL thật** (Testcontainers, cần Docker) — hiện test chạy trên H2 nên chưa kiểm tra tự động các ràng buộc riêng của PostgreSQL.
-- [x] **Đăng nhập & phân quyền** (UC01, UC23): Spring Security + JWT, đăng ký SĐT + OTP / email, RBAC 4 vai trò nhân viên + khách. Còn thiếu: phân quyền theo chi nhánh, đổi / quên mật khẩu.
-- [ ] **Gửi thông báo sau khi commit** (hoặc qua bảng `notification_job`): hiện tin nhắn được gửi trong transaction, trước khi commit; cần sửa trước khi nối SMS / Zalo thật.
-- [ ] **Tích hợp cổng thanh toán thật** (VNPay / MoMo / PayOS): viết lớp mới cài đặt interface `PaymentGateway`, thay `SandboxPaymentGateway`.
+**Cần trước khi có người dùng thật**
+- [ ] Tích hợp cổng thanh toán thật (VNPay / MoMo / PayOS): viết lớp cài đặt `PaymentGateway`.
+- [ ] Nối SMS / Zalo / Email thật: viết lớp cài đặt `NotificationSender`.
+- [ ] Thiết bị cửa / Wi-Fi (`AccessGateway`), hóa đơn điện tử.
+- [ ] Chạy integration test trên PostgreSQL tự động (Testcontainers, cần Docker); hiện chạy được bằng biến môi trường, xem `backend/README.md`.
+- [ ] Công cụ migration (Flyway / Liquibase) khi có nhiều người cùng làm.
+- [ ] Rate limit cho `/api/auth/*`, giao diện tiếng Anh, chế độ offline tại quầy.
 
-**Chức năng còn thiếu**
-- [x] No-show (UC24, BR-16) — ví dụ từng bước ở [mục 8](#8-làm-thêm-chức-năng-mới--ví-dụ-từng-bước).
-- [x] Cảnh báo sắp hết giờ trước 10 / 15 / 30 phút theo cấu hình khách (UC26, UC12); báo lễ tân khi quá giờ; báo khách khi vị trí bảo trì, khi hoàn tiền xong.
-- [ ] Nhắc lịch trước 30 phút giờ bắt đầu (UC26, BR-05).
-- [ ] Hoàn tiền thật qua cổng (UC25) — hiện ghi `refund` REQUESTED, quản lý hoàn tay rồi xác nhận qua `POST /api/refunds/{id}/complete`; đơn `REFUND_PENDING` (tiền về trễ) chưa ghi `refund`.
-- [ ] Job đối soát giao dịch chưa rõ kết quả (UC25, trạng thái `UNCONFIRMED`).
-- [x] Voucher và khấu trừ giờ Membership khi đặt chỗ (UC05, UC21). Còn thiếu: khách mua gói qua API.
-- [x] Add-on thuê kèm + tồn kho theo khung giờ (FR-BOOK-02).
-- [ ] Đặt chỗ walk-in & thu tiền tại quầy (UC13, UC16 đầy đủ).
-- [ ] Đổi chỗ khi có sự cố (UC15) và ticket sự cố (UC11, UC17).
-- [ ] Đền bù (UC18).
-- [ ] Gọi đồ ăn uống (UC10), cốc nước miễn phí (BR-10).
-- [x] CRUD danh mục qua API: chi nhánh, khu vực, vị trí, tiện ích, bảng giá, add-on, thực đơn, voucher, gói, nhân viên, khách (UC19–UC21, UC23).
-- [ ] Báo cáo tỷ lệ lấp đầy, doanh thu (UC22).
-- [ ] Giao diện web/app cho khách, quầy, quản lý.
+**Đã xong:** đặt chỗ, thanh toán + đối soát + hoàn tiền, outbox thông báo, check-in/out, gia hạn, gọi món, sự cố, walk-in, đổi chỗ, đền bù, báo cáo, quản trị, giao diện web.
 
 **Chờ khách hàng trả lời:** 12 câu hỏi ở [docs/SRS.md mục 9](docs/SRS.md#9-giả-định--câu-hỏi-mở-cần-khách-hàng-xác-nhận) (block 30 phút? chính sách hủy?...). Code hiện đang dùng các giá trị giả định ghi ở đó.
 

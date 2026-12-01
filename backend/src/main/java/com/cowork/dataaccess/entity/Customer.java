@@ -47,6 +47,10 @@ public class Customer {
     @Column(name = "password_hash", length = 100)
     private String passwordHash;
 
+    /** Token phát trước mốc này bị từ chối (đổi mật khẩu). Rỗng = không chặn. */
+    @Column(name = "tokens_valid_from")
+    private LocalDateTime tokensValidFrom;
+
     public Customer() {
     }
 
@@ -104,5 +108,13 @@ public class Customer {
 
     public void setPreferredChannel(NotificationChannel preferredChannel) {
         this.preferredChannel = preferredChannel;
+    }
+
+    public LocalDateTime getTokensValidFrom() {
+        return tokensValidFrom;
+    }
+
+    public void setTokensValidFrom(LocalDateTime tokensValidFrom) {
+        this.tokensValidFrom = tokensValidFrom;
     }
 }

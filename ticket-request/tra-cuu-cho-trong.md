@@ -5,3 +5,7 @@ hãy hoàn thiện luồng tra cứu chỗ trống. Bao gồm:
 3. còn thiếu Lọc theo tiện ích (bảng amenity, resource_amenity có sẵn nhưng chưa dùng).
 
 # Prompt 2(close)
+
+# Prompt 3(open)
+- cho tìm theo tổng số giờ thay cho giờ kết thúc
+- hết chỗ thì gợi ý khung giờ lân cận hoặc loại chỗ tương đương còn trống

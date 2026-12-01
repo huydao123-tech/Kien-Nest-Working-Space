@@ -10,6 +10,10 @@ public enum ChargeType {
     EXTENSION(false),
     /** Phụ phí ngồi quá giờ (BR-06). */
     OVERSTAY_SURCHARGE(false),
+    /** Đồ ăn uống, dịch vụ gọi tại chỗ (UC10, FR-OPS-05). */
+    SERVICE(false),
+    /** Chênh lệch khi khách tự yêu cầu đổi sang chỗ đắt hơn (UC15, BR-08). */
+    SWAP_DIFFERENCE(false),
     /** Giảm giá voucher (BR-12) — giảm trừ. */
     VOUCHER_DISCOUNT(true),
     /** Giờ membership đã khấu trừ, quy ra tiền (BR-13) — giảm trừ. */

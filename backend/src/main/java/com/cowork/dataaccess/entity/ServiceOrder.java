@@ -49,6 +49,9 @@ public class ServiceOrder {
     @OneToMany(mappedBy = "serviceOrder", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<ServiceOrderItem> items = new ArrayList<>();
 
+    @Column(name = "reject_reason", length = 255)
+    private String rejectReason;
+
     public ServiceOrder() {
     }
 
@@ -115,5 +118,13 @@ public class ServiceOrder {
     public void addItem(ServiceOrderItem item) {
         item.setServiceOrder(this);
         items.add(item);
+    }
+
+    public String getRejectReason() {
+        return rejectReason;
+    }
+
+    public void setRejectReason(String rejectReason) {
+        this.rejectReason = rejectReason;
     }
 }
